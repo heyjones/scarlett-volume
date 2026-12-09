@@ -1,25 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import CoreAudio
 import ServiceManagement
-
-// Media key codes carried in NSSystemDefined events (subtype 8).
-private let keySoundUp = 0, keySoundDown = 1, keyMute = 7
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let scarlett = Scarlett()
-    private var statusItem: NSStatusItem!
-    private var tap: CFMachPort?
+    private let keys = KeyInterceptor()
     private let hud = VolumeHUD()
+    private var statusItem: NSStatusItem!
     private var stateItem: NSMenuItem!
-    private var loginItem: NSMenuItem!
+    private var pausedItem: NSMenuItem!
     private var permissionItem: NSMenuItem!
-    private var systemHUDItem: NSMenuItem!
-    private var useSystemHUD: Bool {
-        get { UserDefaults.standard.bool(forKey: "useSystemHUD") }
-        set { UserDefaults.standard.set(newValue, forKey: "useSystemHUD") }
-    }
+    private var loginItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -28,11 +20,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         stateItem = NSMenuItem(title: "Scarlett: …", action: nil, keyEquivalent: "")
         menu.addItem(stateItem)
+        pausedItem = NSMenuItem(title: "Volume Keys Paused: Resume", action: #selector(resumeKeys), keyEquivalent: "")
+        pausedItem.isHidden = true
+        menu.addItem(pausedItem)
         permissionItem = NSMenuItem(title: "Grant Accessibility Access…", action: #selector(openAccessibility), keyEquivalent: "")
         menu.addItem(permissionItem)
         menu.addItem(.separator())
-        systemHUDItem = NSMenuItem(title: "Use macOS Volume Indicator", action: #selector(toggleSystemHUD), keyEquivalent: "")
-        menu.addItem(systemHUDItem)
         loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -40,72 +33,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.delegate = self
         statusItem.menu = menu
 
-        installTap()
+        // Key presses arrive on a background queue; the Scarlett work happens on its own
+        // queue and only the results come back to the main thread.
+        keys.onKey = { [weak self] key in
+            guard let self else { return }
+            switch key {
+            case .up(let fine): self.scarlett.step(up: true, fine: fine, completion: self.show)
+            case .down(let fine): self.scarlett.step(up: false, fine: fine, completion: self.show)
+            case .mute: self.scarlett.toggleMute(completion: self.show)
+            }
+        }
+        keys.onPaused = { [weak self] in
+            self?.pausedItem.isHidden = false
+            self?.hud.showMessage("Volume keys paused: the Mac was responding slowly.")
+        }
+
+        startKeys(prompt: true)
         refreshState()
+        startStressTestIfRequested()
     }
+
+    /// Diagnostic: `open --env SCARLETT_STRESS=1 "Scarlett Volume.app"` blocks the main
+    /// thread for 5 s out of every 10. Input must stay smooth throughout, because the
+    /// key tap never depends on the main thread.
+    private func startStressTestIfRequested() {
+        guard ProcessInfo.processInfo.environment["SCARLETT_STRESS"] == "1" else { return }
+        stateItem.title = "Scarlett: stress test running"
+        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
+            Trace.log("main thread STALL start")
+            Thread.sleep(forTimeInterval: 5)
+            Trace.log("main thread stall end")
+        }
+    }
+
+    func applicationWillTerminate(_ note: Notification) { keys.stop() }
 
     // MARK: - Key interception
 
-    private func installTap() {
-        if tap != nil { return }
+    private func startKeys(prompt: Bool) {
         // Prompts for Accessibility permission the first time.
-        let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        let trusted = prompt ? AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+                             : AXIsProcessTrusted()
         permissionItem.isHidden = trusted
-        guard trusted else {
-            // Poll until the user grants access in System Settings.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.installTapQuietly() }
+        Trace.log("accessibility trusted=\(trusted)")
+        if trusted && keys.start() {
+            pausedItem.isHidden = true
             return
         }
-        let mask = CGEventMask(1 << 14) // NX_SYSDEFINED
-        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                eventsOfInterest: mask, callback: tapCallback,
-                                userInfo: Unmanaged.passUnretained(self).toOpaque())
-        guard let tap else { return }
-        let src = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        // Check again until the user grants access in System Settings.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startKeys(prompt: false) }
     }
 
-    private func installTapQuietly() {
-        if AXIsProcessTrusted() { installTap() } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.installTapQuietly() }
-        }
-    }
-
-    fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return Unmanaged.passUnretained(event)
-        }
-        guard let ns = NSEvent(cgEvent: event), ns.type == .systemDefined, ns.subtype.rawValue == 8 else {
-            return Unmanaged.passUnretained(event)
-        }
-        let key = (ns.data1 & 0xFFFF0000) >> 16
-        let down = ((ns.data1 & 0xFF00) >> 8) == 0xA
-        guard [keySoundUp, keySoundDown, keyMute].contains(key), isScarlettDefaultOutput() else {
-            return Unmanaged.passUnretained(event)
-        }
-        // Swallow both key-down and key-up so macOS doesn't show its own HUD.
-        if down {
-            // Shift+Option gives fine steps, like macOS.
-            let fine = ns.modifierFlags.contains([.shift, .option])
-            switch key {
-            case keySoundUp: scarlett.step(up: true, fine: fine, completion: show)
-            case keySoundDown: scarlett.step(up: false, fine: fine, completion: show)
-            default: scarlett.toggleMute(completion: show)
-            }
-        }
-        return nil
-    }
+    @objc private func resumeKeys() { startKeys(prompt: false) }
 
     private func show(_ result: Result<Scarlett.State, Error>) {
         update(with: result)
-        guard case .success(let s) = result else {
-            if case .failure(let e) = result { hud.showMessage(e.localizedDescription) }
-            return
+        switch result {
+        case .success(let s):
+            hud.show(volume: s.volume, muted: s.muted, fraction: Double(s.position) / Double(Scarlett.positions))
+        case .failure(let e):
+            hud.showMessage(e.localizedDescription)
         }
-        if useSystemHUD && SystemOSD.show(position: s.position, total: Scarlett.positions, muted: s.muted) { return }
-        hud.show(volume: s.volume, muted: s.muted, fraction: Double(s.position) / Double(Scarlett.positions))
     }
 
     // MARK: - Menu
@@ -126,49 +114,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
-    @objc private func toggleSystemHUD() {
-        useSystemHUD.toggle()
-        scarlett.readState { [weak self] in self?.show($0) }
-    }
-
     @objc private func toggleLogin() {
         let svc = SMAppService.mainApp
         do {
             if svc.status == .enabled { try svc.unregister() } else { try svc.register() }
         } catch {
-            let alert = NSAlert(error: error)
-            alert.runModal()
+            NSAlert(error: error).runModal()
         }
     }
 }
 
 extension AppDelegate: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
-        systemHUDItem.state = useSystemHUD ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         permissionItem.isHidden = AXIsProcessTrusted()
+        pausedItem.isHidden = !keys.isPaused
         refreshState()
     }
 }
-
-private func tapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
-                         refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
-    let app = Unmanaged<AppDelegate>.fromOpaque(refcon!).takeUnretainedValue()
-    return app.handle(type: type, event: event)
-}
-
-/// True when the system's default output device is a Scarlett, so the keys
-/// keep working normally for other outputs (AirPods, display speakers, …).
-private func isScarlettDefaultOutput() -> Bool {
-    var id = AudioObjectID(0)
-    var size = UInt32(MemoryLayout<AudioObjectID>.size)
-    var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                          mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr else { return false }
-    var name: Unmanaged<CFString>?
-    size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-    addr.mSelector = kAudioObjectPropertyName
-    guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &name) == noErr, let n = name?.takeRetainedValue() else { return false }
-    return (n as String).contains("Scarlett")
-}
-

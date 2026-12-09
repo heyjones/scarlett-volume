@@ -20,8 +20,7 @@ interface over USB.
 - **Mute** toggles the interface's hardware mute, the same as the front-panel mute.
   Volume up also unmutes.
 - A menu-bar dial that shows the current level at a glance, and an on-screen
-  volume indicator. You can switch to the built-in macOS overlay
-  from the menu (see [Known issues](#known-issues)).
+  volume indicator.
 - The keys are only taken over while a Scarlett is your sound output. With any
   other output they work normally.
 - The physical dial keeps working. Both set the same level.
@@ -120,12 +119,30 @@ The code is in [`Sources/`](Sources):
 to the 18i20), and `make-artwork.swift`, which draws the app icon and the header
 above: `swift tools/make-artwork.swift`.
 
-## Known issues
+## Diagnostics
 
-- **The macOS volume overlay doesn't show the level.** The built-in overlay
-  (menu: *Use macOS Volume Indicator*) appears, but its bar may not move. macOS
-  draws it from its own volume setting, which the Scarlett doesn't have. The
-  app's own indicator, the default, always shows the real level.
+Two environment variables help investigate input latency:
+
+```bash
+# Write a timing trace of every intercepted event and USB command
+open --env SCARLETT_TRACE=/tmp/scarlett-trace.log "build/Scarlett Volume.app"
+
+# Stress test: block the app's main thread 5 s out of every 10.
+# Mouse and keyboard must stay smooth; only the indicator may lag.
+open --env SCARLETT_STRESS=1 --env SCARLETT_TRACE=/tmp/scarlett-trace.log "build/Scarlett Volume.app"
+```
+
+To keep the Accessibility permission across rebuilds, sign with a stable
+certificate, for example your own Apple Development certificate:
+`CODESIGN_IDENTITY="Apple Development: …" ./build.sh`.
+
+## Known issues
+- **Volume keys pause if the Mac is very slow.** The app intercepts the keys
+  with an event tap. macOS input waits on every event tap, so a slow one can
+  freeze the keyboard and mouse. To make sure that can't happen, the tap runs on
+  its own high-priority thread and does almost no work. If macOS still reports it
+  as too slow twice in a minute (for example when memory is exhausted), the app
+  stops intercepting and shows **Volume Keys Paused: Resume** in its menu.
 - The macOS menu-bar and Control Center volume sliders still can't control the
   Scarlett. Only the keys can.
 - The volume keys don't work while Focusrite Control 2 is open.

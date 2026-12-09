@@ -79,7 +79,10 @@ final class Scarlett {
 
     private func run(_ completion: @escaping (Result<State, Error>) -> Void,
                      _ body: @escaping (OpaquePointer, Map) throws -> State) {
+        let queued = Trace.nowMs()
         queue.async {
+            let started = Trace.nowMs()
+            defer { Trace.log(String(format: "usb op waited=%.1fms ran=%.1fms", started - queued, Trace.nowMs() - started)) }
             let result: Result<State, Error>
             do {
                 let (dev, map) = try self.openIfNeeded()
@@ -96,12 +99,18 @@ final class Scarlett {
                 result = .failure(error)
             }
             self.scheduleClose()
+            switch result {
+            case .success(let st): Trace.log("usb result volume=\(st.volume) muted=\(st.muted)")
+            case .failure(let e): Trace.log("usb ERROR \(e.localizedDescription)")
+            }
             DispatchQueue.main.async { completion(result) }
         }
     }
 
     private func openIfNeeded() throws -> (OpaquePointer, Map) {
         if let dev, let map { return (dev, map) }
+        let t0 = Trace.nowMs()
+        defer { Trace.log(String(format: "usb open took %.1fms", Trace.nowMs() - t0)) }
         var lastError = "Scarlett 4th Gen (16i16/18i16/18i20) not found"
         for pid in Scarlett.productIDs {
             if let d = fcp_open(pid) {

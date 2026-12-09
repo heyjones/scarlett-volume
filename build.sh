@@ -14,7 +14,7 @@ VERSION="${VERSION:-1.0.0}"
 IDENTITY="${CODESIGN_IDENTITY:--}"
 MIN_MACOS=13.0
 APP="build/Scarlett Volume.app"
-SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/VolumeHUD.swift Sources/SystemOSD.swift Sources/MenuBarIcon.swift)
+SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/VolumeHUD.swift Sources/MenuBarIcon.swift Sources/KeyInterceptor.swift Sources/Trace.swift)
 
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
