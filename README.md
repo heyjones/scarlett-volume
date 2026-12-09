@@ -127,8 +127,9 @@ Two environment variables help investigate input latency:
 # Write a timing trace of every intercepted event and USB command
 open --env SCARLETT_TRACE=/tmp/scarlett-trace.log "build/Scarlett Volume.app"
 
-# Stress test: block the app's main thread 5 s out of every 10.
-# Mouse and keyboard must stay smooth; only the indicator may lag.
+# Stress test (needs a DIAGNOSTICS=1 ./build.sh build): block the app's main
+# thread 5 s out of every 10. Mouse and keyboard must stay smooth; only the
+# indicator may lag.
 open --env SCARLETT_STRESS=1 --env SCARLETT_TRACE=/tmp/scarlett-trace.log "build/Scarlett Volume.app"
 ```
 
@@ -140,7 +141,8 @@ certificate, for example your own Apple Development certificate:
 - **Volume keys pause if the Mac is very slow.** The app intercepts the keys
   with an event tap. macOS input waits on every event tap, so a slow one can
   freeze the keyboard and mouse. To make sure that can't happen, the tap runs on
-  its own high-priority thread and does almost no work. If macOS still reports it
+  its own high-priority thread, does almost no work, and is only switched on
+  while a Scarlett is the selected output. If macOS still reports it
   as too slow twice in a minute (for example when memory is exhausted), the app
   stops intercepting and shows **Volume Keys Paused: Resume** in its menu.
 - The macOS menu-bar and Control Center volume sliders still can't control the

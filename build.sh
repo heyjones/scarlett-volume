@@ -7,6 +7,7 @@
 # Environment:
 #   VERSION            version string (default: 1.0.0)
 #   CODESIGN_IDENTITY  signing identity (default: "-", ad-hoc)
+#   DIAGNOSTICS=1      include the SCARLETT_STRESS stress-test mode
 set -euo pipefail
 cd "${0:A:h}"
 
@@ -20,10 +21,13 @@ rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
+SWIFT_FLAGS=()
+[[ "${DIAGNOSTICS:-}" == 1 ]] && SWIFT_FLAGS+=(-D DIAGNOSTICS)
+
 for arch in arm64 x86_64; do
   target="$arch-apple-macos$MIN_MACOS"
   clang -c -O2 -Wall -target "$target" -o "build/fcp-$arch.o" Sources/fcp.c
-  swiftc -O -target "$target" -import-objc-header Sources/Bridging.h \
+  swiftc -O -target "$target" "${SWIFT_FLAGS[@]}" -import-objc-header Sources/Bridging.h \
     "${SOURCES[@]}" "build/fcp-$arch.o" \
     -framework IOKit -framework CoreAudio -framework ServiceManagement -lz \
     -o "build/ScarlettVolume-$arch"

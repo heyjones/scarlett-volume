@@ -82,7 +82,6 @@ final class Scarlett {
         let queued = Trace.nowMs()
         queue.async {
             let started = Trace.nowMs()
-            defer { Trace.log(String(format: "usb op waited=%.1fms ran=%.1fms", started - queued, Trace.nowMs() - started)) }
             let result: Result<State, Error>
             do {
                 let (dev, map) = try self.openIfNeeded()
@@ -99,10 +98,8 @@ final class Scarlett {
                 result = .failure(error)
             }
             self.scheduleClose()
-            switch result {
-            case .success(let st): Trace.log("usb result volume=\(st.volume) muted=\(st.muted)")
-            case .failure(let e): Trace.log("usb ERROR \(e.localizedDescription)")
-            }
+            Trace.log(String(format: "usb op waited=%.1fms ran=%.1fms %@", started - queued, Trace.nowMs() - started,
+                             (try? result.get()).map { "volume=\($0.volume) muted=\($0.muted)" } ?? "ERROR \(result)"))
             DispatchQueue.main.async { completion(result) }
         }
     }

@@ -44,27 +44,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         keys.onPaused = { [weak self] in
-            self?.pausedItem.isHidden = false
             self?.hud.showMessage("Volume keys paused: the Mac was responding slowly.")
         }
 
         startKeys(prompt: true)
         refreshState()
+        #if DIAGNOSTICS
         startStressTestIfRequested()
+        #endif
     }
 
-    /// Diagnostic: `open --env SCARLETT_STRESS=1 "Scarlett Volume.app"` blocks the main
+    #if DIAGNOSTICS
+    /// Diagnostic (DIAGNOSTICS=1 ./build.sh): `open --env SCARLETT_STRESS=1 "Scarlett Volume.app"` blocks the main
     /// thread for 5 s out of every 10. Input must stay smooth throughout, because the
     /// key tap never depends on the main thread.
     private func startStressTestIfRequested() {
         guard ProcessInfo.processInfo.environment["SCARLETT_STRESS"] == "1" else { return }
-        stateItem.title = "Scarlett: stress test running"
         Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
             Trace.log("main thread STALL start")
             Thread.sleep(forTimeInterval: 5)
             Trace.log("main thread stall end")
         }
     }
+    #endif
 
     func applicationWillTerminate(_ note: Notification) { keys.stop() }
 
@@ -76,10 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              : AXIsProcessTrusted()
         permissionItem.isHidden = trusted
         Trace.log("accessibility trusted=\(trusted)")
-        if trusted && keys.start() {
-            pausedItem.isHidden = true
-            return
-        }
+        if trusted && keys.start() { return }
         // Check again until the user grants access in System Settings.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startKeys(prompt: false) }
     }

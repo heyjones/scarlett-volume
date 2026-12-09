@@ -2,71 +2,66 @@
 
 import AppKit
 import CoreAudio
+import os
 
 /// Catches the volume and mute keys with an event tap.
 ///
 /// An active event tap sits in the path of system input: macOS delivers events
-/// in order, so while the tap is handling one, everything behind it waits. A slow
-/// tap freezes the keyboard and mouse for the whole session. To keep that from
-/// ever happening, this class:
+/// in order, and the "system defined" events it asks for include every mouse
+/// button press. A slow tap therefore freezes the keyboard and mouse for the whole
+/// session. To keep that from ever happening, this class:
 ///
-/// - services the tap on its own high-priority thread, never the main thread,
-///   so UI work, menus or a busy app can't delay input;
-/// - does constant-time work in the callback: no audio or USB calls, no locks
-///   held across work, nothing that waits on another thread or process;
-/// - stops intercepting if macOS reports the tap as too slow more than once,
-///   rather than re-enabling it into the same stall.
+/// - arms the tap only while a Scarlett is the default output, so most of the
+///   time nothing of ours is in the input path at all;
+/// - services the tap on its own high-priority thread, never the main thread;
+/// - does constant-time work in the callback: no audio, USB or UI calls;
+/// - stops intercepting if macOS reports the tap as too slow twice within a
+///   minute, rather than re-enabling it into the same stall.
+///
+/// All state except `lastTimeout` is owned by the main thread.
 final class KeyInterceptor {
     enum Key { case up(fine: Bool), down(fine: Bool), mute }
 
-    /// Called on a background queue for each handled key press.
+    /// Called on the tap thread for each handled key press. Must not block.
     var onKey: ((Key) -> Void)?
-    /// Called on the main queue when interception stops because the system was too slow.
+    /// Called on the main thread when interception stops because the system was too slow.
     var onPaused: (() -> Void)?
 
     private(set) var isPaused = false
     private var tap: CFMachPort?
-    private var thread: Thread?
     private var runLoop: CFRunLoop?
-    private let output = DefaultOutputWatcher()
-    private let handlerQueue = DispatchQueue(label: "scarlett.keys", qos: .userInitiated)
-    private var timeouts: [Date] = []  // touched only on the tap thread
     private var activity: NSObjectProtocol?
+    private var lastTimeout: TimeInterval = -.infinity  // tap thread only
+    private lazy var output = DefaultOutputWatcher { [weak self] in self?.applyState() }
 
     // Media key codes carried in NSSystemDefined events (subtype 8).
     private static let keySoundUp = 0, keySoundDown = 1, keyMute = 7
 
-    /// Starts the tap. Returns false if macOS refused it (no Accessibility access).
+    /// Creates the tap. Returns false if macOS refused it (no Accessibility access).
     @discardableResult
     func start() -> Bool {
         if tap != nil { return true }
-        let mask = CGEventMask(1 << 14) // NX_SYSDEFINED
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                                          options: .defaultTap, eventsOfInterest: mask,
+                                          options: .defaultTap,
+                                          eventsOfInterest: CGEventMask(1 << 14), // NX_SYSDEFINED
                                           callback: keyTapCallback,
                                           userInfo: Unmanaged.passUnretained(self).toOpaque())
         else { return false }
+        CGEvent.tapEnable(tap: tap, enable: false)  // applyState() arms it when wanted
         self.tap = tap
         isPaused = false
-        timeouts = []
-
-        // Keep App Nap from throttling the tap thread.
-        activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-            reason: "Handling volume keys")
 
         let src = CFMachPortCreateRunLoopSource(nil, tap, 0)
         let t = Thread { [weak self] in
             self?.runLoop = CFRunLoopGetCurrent()
             CFRunLoopAddSource(CFRunLoopGetCurrent(), src, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
             CFRunLoopRun()
         }
         t.name = "Scarlett Volume key tap"
         t.qualityOfService = .userInteractive
-        thread = t
         t.start()
-        Trace.log("tap started")
+        Trace.log("tap created")
+        applyState()
         return true
     }
 
@@ -76,45 +71,49 @@ final class KeyInterceptor {
         if let runLoop { CFRunLoopStop(runLoop) }
         tap = nil
         runLoop = nil
-        thread = nil
-        if let activity { ProcessInfo.processInfo.endActivity(activity) }
-        activity = nil
+        applyState()
+    }
+
+    /// Arms the tap only while it's wanted, and holds the App Nap exemption only then.
+    private func applyState() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let armed = tap != nil && !isPaused && output.isScarlett
+        if let tap { CGEvent.tapEnable(tap: tap, enable: armed) }
+        if armed, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "Handling volume keys")
+        } else if !armed, let a = activity {
+            ProcessInfo.processInfo.endActivity(a)
+            activity = nil
+        }
+        if Trace.enabled { Trace.log("tap armed=\(armed)") }
     }
 
     // Runs on the tap thread. Must return quickly.
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        let entered = Trace.enabled ? Trace.nowMs() : 0
-        defer {
-            if Trace.enabled {
-                let age = entered - Double(event.timestamp) / 1e6
-                let took = (Trace.nowMs() - entered) * 1000
-                let sub = NSEvent(cgEvent: event).map { $0.type == .systemDefined ? "\($0.subtype.rawValue)/\(($0.data1 & 0xFFFF0000) >> 16)/\(($0.data1 & 0xFF00) >> 8)" : "-" } ?? "-"
-                Trace.log(String(format: "tap type=%d sub=%@ age=%.1fms callback=%.0fus scarlett=%d", type.rawValue, sub, age, took, output.isScarlett ? 1 : 0))
-            }
-        }
+        let pass = Unmanaged.passUnretained(event)
+
+        // Sent when we disable the tap ourselves (applyState); nothing to do.
+        if type == .tapDisabledByUserInput { return pass }
+
         if type == .tapDisabledByTimeout {
-            Trace.log("tap DISABLED BY TIMEOUT")
-            // macOS turned the tap off because we were too slow. Re-enable once; if it
-            // happens again within a minute, stay off rather than risk freezing input.
-            let now = Date()
-            timeouts = timeouts.filter { now.timeIntervalSince($0) < 60 } + [now]
-            if timeouts.count >= 2 {
-                pause()
-            } else if let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
+            // macOS turned the tap off for being slow. Re-arm once, because one slow
+            // moment (e.g. a page-in) is survivable; a second within a minute means the
+            // system is struggling, so stay off rather than risk freezing input.
+            let now = ProcessInfo.processInfo.systemUptime
+            let repeated = now - lastTimeout < 60
+            lastTimeout = now
+            Trace.log("tap disabled by TIMEOUT")
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if repeated { self.pause() } else { self.applyState() }
             }
-            return Unmanaged.passUnretained(event)
-        }
-        if type == .tapDisabledByUserInput {
-            Trace.log("tap disabled by user input")
-            if let tap, !isPaused { CGEvent.tapEnable(tap: tap, enable: true) }
-            return Unmanaged.passUnretained(event)
+            return pass
         }
 
-        guard output.isScarlett,
-              let ns = NSEvent(cgEvent: event), ns.type == .systemDefined, ns.subtype.rawValue == 8
-        else { return Unmanaged.passUnretained(event) }
-
+        guard let ns = NSEvent(cgEvent: event), ns.type == .systemDefined, ns.subtype.rawValue == 8
+        else { return pass }
         let code = (ns.data1 & 0xFFFF0000) >> 16
         let down = ((ns.data1 & 0xFF00) >> 8) == 0xA
         let fine = ns.modifierFlags.contains([.shift, .option])
@@ -123,70 +122,80 @@ final class KeyInterceptor {
         case Self.keySoundUp: key = .up(fine: fine)
         case Self.keySoundDown: key = .down(fine: fine)
         case Self.keyMute: key = .mute
-        default: return Unmanaged.passUnretained(event)
+        default: return pass
+        }
+        if Trace.enabled {
+            Trace.log(String(format: "key %@ down=%d age=%.1fms", "\(key)", down ? 1 : 0,
+                             Trace.nowMs() - Double(event.timestamp) / 1e6))
         }
         // Swallow both key-down and key-up so macOS doesn't show its own overlay.
-        if down, let onKey {
-            Trace.log("key \(key) queued")
-            handlerQueue.async { onKey(key) }
-        }
+        if down { onKey?(key) }
         return nil
     }
 
     private func pause() {
         Trace.log("tap PAUSED after repeated timeouts")
         isPaused = true
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        DispatchQueue.main.async { [weak self] in
-            self?.stop()
-            self?.isPaused = true
-            self?.onPaused?()
-        }
+        stop()
+        onPaused?()
     }
 }
 
 private func keyTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
                             refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     guard let refcon else { return Unmanaged.passUnretained(event) }
-    return Unmanaged<KeyInterceptor>.fromOpaque(refcon).takeUnretainedValue().handle(type: type, event: event)
+    // The tap thread's run loop never drains an autorelease pool on its own.
+    return autoreleasepool {
+        Unmanaged<KeyInterceptor>.fromOpaque(refcon).takeUnretainedValue().handle(type: type, event: event)
+    }
 }
 
-/// Tracks whether the default output device is a Scarlett. CoreAudio is only
-/// queried when the default device changes, never from the event tap.
+/// Tracks whether the default output device is a Scarlett, and reports changes on
+/// the main thread. CoreAudio is only queried when the default device changes.
 private final class DefaultOutputWatcher {
-    private let lock = NSLock()
-    private var scarlett = false
+    private static var defaultOutput = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+
+    private let state = OSAllocatedUnfairLock(initialState: false)
     private let queue = DispatchQueue(label: "scarlett.output")
+    private let onChange: () -> Void
 
-    var isScarlett: Bool { lock.lock(); defer { lock.unlock() }; return scarlett }
+    var isScarlett: Bool { state.withLock { $0 } }
 
-    init() {
-        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                              mScope: kAudioObjectPropertyScopeGlobal,
-                                              mElement: kAudioObjectPropertyElementMain)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, queue) { [weak self] _, _ in
+    init(onChange: @escaping () -> Void) {
+        self.onChange = onChange
+        queue.async { [weak self] in
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject),
+                                                &Self.defaultOutput, self?.queue) { [weak self] _, _ in
+                self?.refresh()
+            }
             self?.refresh()
         }
-        queue.async { self.refresh() }
     }
 
     private func refresh() {
         let value = Self.defaultOutputIsScarlett()
-        lock.lock(); scarlett = value; lock.unlock()
+        let changed = state.withLock { (old: inout Bool) -> Bool in
+            defer { old = value }
+            return old != value
+        }
+        if changed { DispatchQueue.main.async(execute: onChange) }
     }
 
     private static func defaultOutputIsScarlett() -> Bool {
         var id = AudioObjectID(0)
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                              mScope: kAudioObjectPropertyScopeGlobal,
-                                              mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &defaultOutput,
+                                         0, nil, &size, &id) == noErr
         else { return false }
         var name: Unmanaged<CFString>?
         size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        addr.mSelector = kAudioObjectPropertyName
-        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &name) == noErr,
+        var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
+                                                  mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &size, &name) == noErr,
               let n = name?.takeRetainedValue() else { return false }
         return (n as String).contains("Scarlett")
     }
