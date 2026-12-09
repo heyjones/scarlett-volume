@@ -7,7 +7,7 @@ final class VolumeHUD {
     private let panel: NSPanel
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
-    private let bar = NSProgressIndicator()
+    private let bar = SegmentBar()
     private var hideWork: DispatchWorkItem?
 
     init() {
@@ -31,14 +31,12 @@ final class VolumeHUD {
         label.frame = NSRect(x: 50, y: 34, width: 156, height: 18)
         label.font = .systemFont(ofSize: 13, weight: .medium)
         bar.frame = NSRect(x: 50, y: 12, width: 156, height: 16)
-        bar.style = .bar
-        bar.isIndeterminate = false
         [icon, label, bar].forEach(fx.addSubview)
     }
 
     func show(volume: Int, muted: Bool, fraction frac: Double) {
         layout(message: false)
-        bar.doubleValue = muted ? 0 : frac * 100
+        bar.lit = muted ? 0 : Int((frac * 16).rounded(.up))
         label.stringValue = muted ? "Scarlett — Muted" : "Scarlett  \(volume) dB"
         let symbol = muted ? "speaker.slash.fill" : frac > 0.66 ? "speaker.wave.3.fill" : frac > 0.33 ? "speaker.wave.2.fill" : "speaker.wave.1.fill"
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -79,5 +77,27 @@ final class VolumeHUD {
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+}
+
+/// 16 segments, one per volume step, lit in the app's teal.
+private final class SegmentBar: NSView {
+    var lit = 0 { didSet { needsDisplay = true } }
+    private let teal = NSColor(srgbRed: 0.18, green: 0.83, blue: 0.75, alpha: 1)
+    private let sky = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1)
+
+    override func draw(_ dirtyRect: NSRect) {
+        let n = 16, gap: CGFloat = 2.5, h: CGFloat = 6
+        let w = (bounds.width - gap * CGFloat(n - 1)) / CGFloat(n)
+        for i in 0..<n {
+            let r = NSRect(x: CGFloat(i) * (w + gap), y: (bounds.height - h) / 2, width: w, height: h)
+            let p = NSBezierPath(roundedRect: r, xRadius: 1.5, yRadius: 1.5)
+            if i < lit {
+                teal.blended(withFraction: Double(i) / Double(n - 1), of: sky)!.setFill()
+            } else {
+                NSColor.labelColor.withAlphaComponent(0.15).setFill()
+            }
+            p.fill()
+        }
     }
 }

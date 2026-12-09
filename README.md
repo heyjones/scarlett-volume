@@ -1,4 +1,8 @@
-# Focusrite Volume Control
+<p align="center">
+  <img src="docs/header.png" alt="Scarlett Volume: Mac volume keys for the Focusrite Scarlett 4th Gen" width="800">
+</p>
+
+# Scarlett Volume
 
 Make your Mac's keyboard volume keys control a **Focusrite Scarlett 4th Gen**
 interface's hardware monitor level. That's the same level the front-panel dial
@@ -15,7 +19,8 @@ interface over USB.
   **Shift+Option** + volume gives 64 fine steps of 1 dB.
 - **Mute** toggles the interface's hardware mute, the same as the front-panel mute.
   Volume up also unmutes.
-- An on-screen volume indicator. You can switch to the built-in macOS overlay
+- A menu-bar dial that shows the current level at a glance, and an on-screen
+  volume indicator. You can switch to the built-in macOS overlay
   from the menu (see [Known issues](#known-issues)).
 - The keys are only taken over while a Scarlett is your sound output. With any
   other output they work normally.
@@ -69,8 +74,8 @@ and open it again.
 You need the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
-git clone https://github.com/heyjones/focusrite-volume-control.git
-cd focusrite-volume-control
+git clone https://github.com/heyjones/scarlett-volume.git
+cd scarlett-volume
 ./build.sh
 open "build/Scarlett Volume.app"
 ```
@@ -111,8 +116,9 @@ The code is in [`Sources/`](Sources):
 - [`Scarlett.swift`](Sources/Scarlett.swift): the device map and volume logic.
 - [`App.swift`](Sources/App.swift): the menu bar and key capture.
 
-[`tools/`](tools) has small command-line helpers for experimenting. They default
-to the 18i20.
+[`tools/`](tools) has small command-line helpers for experimenting (they default
+to the 18i20), and `make-artwork.swift`, which draws the app icon and the header
+above: `swift tools/make-artwork.swift`.
 
 ## Known issues
 

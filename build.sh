@@ -14,10 +14,11 @@ VERSION="${VERSION:-1.0.0}"
 IDENTITY="${CODESIGN_IDENTITY:--}"
 MIN_MACOS=13.0
 APP="build/Scarlett Volume.app"
-SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/VolumeHUD.swift Sources/SystemOSD.swift)
+SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/VolumeHUD.swift Sources/SystemOSD.swift Sources/MenuBarIcon.swift)
 
 rm -rf build
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 for arch in arm64 x86_64; do
   target="$arch-apple-macos$MIN_MACOS"
@@ -41,6 +42,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSUIElement</key><true/>
   <key>NSHumanReadableCopyright</key><string>GPL-3.0-or-later</string>
 </dict></plist>

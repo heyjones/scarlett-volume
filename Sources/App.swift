@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "dial.medium", accessibilityDescription: "Scarlett Volume")
+        statusItem.button?.image = MenuBarIcon.image(lit: nil)
 
         let menu = NSMenu()
         stateItem = NSMenuItem(title: "Scarlett: …", action: nil, keyEquivalent: "")
@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func update(with result: Result<Scarlett.State, Error>) {
         switch result {
         case .success(let s):
+            statusItem.button?.image = MenuBarIcon.image(lit: (s.position + 3) / 4, muted: s.muted)
             stateItem.title = s.muted ? "Scarlett: muted (\(s.volume) dB)" : "Scarlett: \(s.volume) dB"
         case .failure(let e):
             stateItem.title = "Scarlett: \(e.localizedDescription)"
