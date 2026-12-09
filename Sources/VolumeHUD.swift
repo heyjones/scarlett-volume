@@ -37,10 +37,33 @@ final class VolumeHUD {
     }
 
     func show(volume: Int, muted: Bool, fraction frac: Double) {
+        layout(message: false)
         bar.doubleValue = muted ? 0 : frac * 100
         label.stringValue = muted ? "Scarlett — Muted" : "Scarlett  \(volume) dB"
         let symbol = muted ? "speaker.slash.fill" : frac > 0.66 ? "speaker.wave.3.fill" : frac > 0.33 ? "speaker.wave.2.fill" : "speaker.wave.1.fill"
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        present(for: 1.2)
+    }
+
+    /// Shows a short message, e.g. when the interface can't be reached.
+    func showMessage(_ text: String) {
+        layout(message: true)
+        label.stringValue = text
+        icon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        present(for: 3)
+    }
+
+    private func layout(message: Bool) {
+        bar.isHidden = message
+        label.maximumNumberOfLines = message ? 2 : 1
+        label.lineBreakMode = .byWordWrapping
+        panel.setContentSize(NSSize(width: message ? 320 : 220, height: 64))
+        panel.contentView?.frame = NSRect(origin: .zero, size: panel.frame.size)
+        label.frame = message ? NSRect(x: 50, y: 8, width: 256, height: 48)
+                              : NSRect(x: 50, y: 34, width: 156, height: 18)
+    }
+
+    private func present(for seconds: Double) {
 
         if let screen = NSScreen.main {
             let f = screen.visibleFrame
@@ -55,6 +78,6 @@ final class VolumeHUD {
                                                  completionHandler: { self?.panel.orderOut(nil) })
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 }

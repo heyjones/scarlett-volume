@@ -100,7 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func show(_ result: Result<Scarlett.State, Error>) {
         update(with: result)
-        guard case .success(let s) = result else { return }
+        guard case .success(let s) = result else {
+            if case .failure(let e) = result { hud.showMessage(e.localizedDescription) }
+            return
+        }
         if useSystemHUD && SystemOSD.show(position: s.position, total: Scarlett.positions, muted: s.muted) { return }
         hud.show(volume: s.volume, muted: s.muted, fraction: Double(s.position) / Double(Scarlett.positions))
     }

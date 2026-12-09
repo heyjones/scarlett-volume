@@ -190,7 +190,10 @@ fcp_dev *fcp_open(uint16_t pid) {
 
   kr = (*intf)->USBInterfaceOpen(intf);
   if (kr) {
-    set_err("Cannot open Focusrite Control interface (0x%x) - is Focusrite Control 2 running?", kr);
+    if (kr == kIOReturnExclusiveAccess)
+      set_err("Focusrite Control 2 is open. Quit it to use the volume keys.");
+    else
+      set_err("Cannot open the Focusrite Control interface (0x%x)", kr);
     (*intf)->Release(intf);
     return NULL;
   }

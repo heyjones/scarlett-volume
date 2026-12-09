@@ -20,6 +20,7 @@ interface over USB.
 - The keys are only taken over while a Scarlett is your sound output. With any
   other output they work normally.
 - The physical dial keeps working. Both set the same level.
+- Works on its own: Focusrite Control 2 isn't needed.
 - **Open at Login** option.
 
 ## Supported devices
@@ -52,8 +53,16 @@ Requires macOS 13 (Ventura) or later, on Apple Silicon or Intel.
 5. A dial icon appears in the menu bar. Turn on **Open at Login** there if you
    want it to start automatically.
 
-Focusrite Control 2 can still be used alongside the app. The app only connects
-to the interface for a moment while you press the keys.
+### Focusrite Control 2
+
+You don't need Focusrite Control 2. If you do use it, **quit it when you want
+the volume keys to work**. While it's open, it keeps the interface's control
+channel to itself, and the app shows "Focusrite Control 2 is open" when you
+press a key.
+
+The app only holds the control channel for 3 seconds after a key press. If
+Focusrite Control 2 can't find the interface when it starts, wait a few seconds
+and open it again.
 
 ## Build from source
 
@@ -92,7 +101,9 @@ This app opens that interface with IOKit and speaks the same protocol:
 3. On each key press, it reads the current level (the dial may have moved),
    writes the new level, and sends a notify so the device applies it.
 
-The interface is released after 3 idle seconds.
+The interface is released after 3 idle seconds. macOS only lets one app hold it
+at a time, which is why the app and Focusrite Control 2 can't control the
+interface at the same moment.
 
 The code is in [`Sources/`](Sources):
 
@@ -111,6 +122,8 @@ to the 18i20.
   app's own indicator, the default, always shows the real level.
 - The macOS menu-bar and Control Center volume sliders still can't control the
   Scarlett. Only the keys can.
+- The volume keys don't work while Focusrite Control 2 is open.
+  See [Focusrite Control 2](#focusrite-control-2).
 
 ## Credits
 
