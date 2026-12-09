@@ -93,9 +93,12 @@ private final class SegmentBar: NSView {
             let r = NSRect(x: CGFloat(i) * (w + gap), y: (bounds.height - h) / 2, width: w, height: h)
             let p = NSBezierPath(roundedRect: r, xRadius: 1.5, yRadius: 1.5)
             if i < lit {
-                teal.blended(withFraction: Double(i) / Double(n - 1), of: sky)!.setFill()
+                // The fade runs across the lit segments, so the current level is always solid.
+                let t = Double(i) / Double(n - 1)
+                let f = lit > 1 ? Double(i) / Double(lit - 1) : 1
+                teal.blended(withFraction: t, of: sky)!.withAlphaComponent(0.15 + 0.85 * f).setFill()
             } else {
-                NSColor.labelColor.withAlphaComponent(0.15).setFill()
+                NSColor.labelColor.withAlphaComponent(0.09).setFill()
             }
             p.fill()
         }

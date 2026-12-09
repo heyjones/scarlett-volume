@@ -28,9 +28,11 @@ func drawDial(in rect: NSRect, lit: Int = 11, total: Int = 16) {
         p.lineWidth = r * 0.075
         p.lineCapStyle = .round
         if i < lit {
-            teal.blended(withFraction: t * 1.3, of: sky)!.setStroke()
+            // The fade runs across the lit ticks, so the current level is always solid.
+            let f = lit > 1 ? Double(i) / Double(lit - 1) : 1
+            teal.blended(withFraction: t * 1.3, of: sky)!.withAlphaComponent(0.15 + 0.85 * f).setStroke()
         } else {
-            NSColor(white: 1, alpha: 0.16).setStroke()
+            NSColor(white: 1, alpha: 0.09).setStroke()
         }
         p.stroke()
     }
