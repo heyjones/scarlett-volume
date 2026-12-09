@@ -1,0 +1,126 @@
+# Focusrite Volume Control
+
+Make your Mac's keyboard volume keys control a **Focusrite Scarlett 4th Gen**
+interface's hardware monitor level. That's the same level the front-panel dial
+sets.
+
+macOS can't change the Scarlett's volume on its own: the volume keys and the
+menu-bar slider do nothing while the Scarlett is your output. This small
+menu-bar app catches the volume keys and sends the new level straight to the
+interface over USB.
+
+## Features
+
+- **Volume up/down** in 16 steps of 4 dB, like the macOS slider.
+  **Shift+Option** + volume gives 64 fine steps of 1 dB.
+- **Mute** toggles the interface's hardware mute, the same as the front-panel mute.
+  Volume up also unmutes.
+- An on-screen volume indicator. You can switch to the built-in macOS overlay
+  from the menu (see [Known issues](#known-issues)).
+- The keys are only taken over while a Scarlett is your sound output. With any
+  other output they work normally.
+- The physical dial keeps working. Both set the same level.
+- **Open at Login** option.
+
+## Supported devices
+
+| Interface               | Status                     |
+|-------------------------|----------------------------|
+| Scarlett 18i20 4th Gen  | Tested                     |
+| Scarlett 18i16 4th Gen  | Should work, not yet tested |
+| Scarlett 16i16 4th Gen  | Should work, not yet tested |
+
+The smaller 4th Gen models (Solo, 2i2, 4i4) and older generations use a
+different protocol and aren't supported. If you try an untested model, please
+open an issue and say how it went.
+
+Requires macOS 13 (Ventura) or later, on Apple Silicon or Intel.
+
+## Install
+
+1. Download `Scarlett-Volume.zip` from the
+   [latest release](../../releases/latest) and unzip it.
+2. Move **Scarlett Volume.app** to your **Applications** folder.
+3. Open it. The app isn't notarized by Apple, so macOS will block it the first
+   time:
+   - Click **Done** on the warning.
+   - Go to **System Settings → Privacy & Security**, scroll down, and click
+     **Open Anyway** next to "Scarlett Volume".
+4. When asked, allow the app under **System Settings → Privacy & Security →
+   Accessibility**. That permission is what lets it catch the volume keys.
+   If it isn't listed, click **+** and choose the app.
+5. A dial icon appears in the menu bar. Turn on **Open at Login** there if you
+   want it to start automatically.
+
+Focusrite Control 2 can still be used alongside the app. The app only connects
+to the interface for a moment while you press the keys.
+
+## Build from source
+
+You need the Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+git clone https://github.com/heyjones/focusrite-volume-control.git
+cd focusrite-volume-control
+./build.sh
+open "build/Scarlett Volume.app"
+```
+
+`build.sh` builds a universal (Apple Silicon + Intel) app and signs it ad hoc.
+To sign with your own certificate, set `CODESIGN_IDENTITY`:
+
+```bash
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./build.sh
+```
+
+Each rebuild with ad-hoc signing looks like a new app to macOS. Remove the old
+entry from the Accessibility list and allow the new one.
+
+## How it works
+
+The 16i16, 18i16 and 18i20 4th Gen have a vendor-specific USB interface named
+"Focusrite Control", which macOS leaves unclaimed. Focusrite Control 2 uses it
+to change the interface's settings, through the Focusrite Control Protocol
+(FCP).
+
+This app opens that interface with IOKit and speaks the same protocol:
+
+1. It runs the protocol's init handshake.
+2. It reads the map of settings the device publishes about itself, to find the
+   addresses of `masterVolume` and `muteSwitch`. These aren't hard-coded, so
+   they stay correct across firmware updates.
+3. On each key press, it reads the current level (the dial may have moved),
+   writes the new level, and sends a notify so the device applies it.
+
+The interface is released after 3 idle seconds.
+
+The code is in [`Sources/`](Sources):
+
+- [`fcp.c`](Sources/fcp.c): the USB transport and protocol commands.
+- [`Scarlett.swift`](Sources/Scarlett.swift): the device map and volume logic.
+- [`App.swift`](Sources/App.swift): the menu bar and key capture.
+
+[`tools/`](tools) has small command-line helpers for experimenting. They default
+to the 18i20.
+
+## Known issues
+
+- **The macOS volume overlay doesn't show the level.** The built-in overlay
+  (menu: *Use macOS Volume Indicator*) appears, but its bar may not move. macOS
+  draws it from its own volume setting, which the Scarlett doesn't have. The
+  app's own indicator, the default, always shows the real level.
+- The macOS menu-bar and Control Center volume sliders still can't control the
+  Scarlett. Only the keys can.
+
+## Credits
+
+The protocol details come from the Linux FCP driver and
+[fcp-support](https://github.com/geoffreybennett/fcp-support) by Geoffrey D.
+Bennett, who reverse-engineered the protocol.
+
+## License
+
+[GPL-3.0-or-later](LICENSE).
+
+Not affiliated with or endorsed by Focusrite. Focusrite and Scarlett are
+trademarks of Focusrite Audio Engineering Ltd. Use at your own risk.

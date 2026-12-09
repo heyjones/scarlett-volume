@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+/// A small on-screen indicator, similar to the macOS volume overlay.
+final class VolumeHUD {
+    private let panel: NSPanel
+    private let icon = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    private let bar = NSProgressIndicator()
+    private var hideWork: DispatchWorkItem?
+
+    init() {
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 220, height: 64),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .statusBar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+
+        let fx = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
+        fx.material = .hudWindow
+        fx.state = .active
+        fx.wantsLayer = true
+        fx.layer?.cornerRadius = 14
+        panel.contentView = fx
+
+        icon.frame = NSRect(x: 14, y: 18, width: 28, height: 28)
+        icon.symbolConfiguration = .init(pointSize: 20, weight: .regular)
+        label.frame = NSRect(x: 50, y: 34, width: 156, height: 18)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        bar.frame = NSRect(x: 50, y: 12, width: 156, height: 16)
+        bar.style = .bar
+        bar.isIndeterminate = false
+        [icon, label, bar].forEach(fx.addSubview)
+    }
+
+    func show(volume: Int, muted: Bool, fraction frac: Double) {
+        bar.doubleValue = muted ? 0 : frac * 100
+        label.stringValue = muted ? "Scarlett — Muted" : "Scarlett  \(volume) dB"
+        let symbol = muted ? "speaker.slash.fill" : frac > 0.66 ? "speaker.wave.3.fill" : frac > 0.33 ? "speaker.wave.2.fill" : "speaker.wave.1.fill"
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+
+        if let screen = NSScreen.main {
+            let f = screen.visibleFrame
+            panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.minY + 120))
+        }
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+
+        hideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; self?.panel.animator().alphaValue = 0 },
+                                                 completionHandler: { self?.panel.orderOut(nil) })
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    }
+}

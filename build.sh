@@ -1,0 +1,59 @@
+#!/bin/zsh
+# Builds a universal "Scarlett Volume.app" into ./build.
+#
+#   ./build.sh            build the app
+#   ./build.sh zip        also make build/Scarlett-Volume.zip for a release
+#
+# Environment:
+#   VERSION            version string (default: 1.0.0)
+#   CODESIGN_IDENTITY  signing identity (default: "-", ad-hoc)
+set -euo pipefail
+cd "${0:A:h}"
+
+VERSION="${VERSION:-1.0.0}"
+IDENTITY="${CODESIGN_IDENTITY:--}"
+MIN_MACOS=13.0
+APP="build/Scarlett Volume.app"
+SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/VolumeHUD.swift Sources/SystemOSD.swift)
+
+rm -rf build
+mkdir -p "$APP/Contents/MacOS"
+
+for arch in arm64 x86_64; do
+  target="$arch-apple-macos$MIN_MACOS"
+  clang -c -O2 -Wall -target "$target" -o "build/fcp-$arch.o" Sources/fcp.c
+  swiftc -O -target "$target" -import-objc-header Sources/Bridging.h \
+    "${SOURCES[@]}" "build/fcp-$arch.o" \
+    -framework IOKit -framework CoreAudio -framework ServiceManagement -lz \
+    -o "build/ScarlettVolume-$arch"
+done
+lipo -create -output "$APP/Contents/MacOS/ScarlettVolume" build/ScarlettVolume-arm64 build/ScarlettVolume-x86_64
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>io.github.heyjones.scarlett-volume</string>
+  <key>CFBundleName</key><string>Scarlett Volume</string>
+  <key>CFBundleDisplayName</key><string>Scarlett Volume</string>
+  <key>CFBundleExecutable</key><string>ScarlettVolume</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHumanReadableCopyright</key><string>GPL-3.0-or-later</string>
+</dict></plist>
+PLIST
+
+if [[ "$IDENTITY" == "-" ]]; then
+  codesign --force --sign - "$APP"
+else
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+fi
+echo "Built $APP ($VERSION, $(lipo -archs "$APP/Contents/MacOS/ScarlettVolume"))"
+
+if [[ "${1:-}" == "zip" ]]; then
+  ditto -c -k --keepParent "$APP" build/Scarlett-Volume.zip
+  echo "Packed build/Scarlett-Volume.zip"
+fi
