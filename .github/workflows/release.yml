@@ -39,6 +39,9 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$SIGNING_CERT_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          # codesign also looks identities up through the search list, so add the keychain
+          # to it (this runner is thrown away after the job).
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/signing.p12"
           IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk '$2 ~ /^[0-9A-F]{40}$/ {print $2; exit}')"
           [[ -n "$IDENTITY" ]] || { echo "Signing identity not found in the certificate"; exit 1; }
@@ -50,7 +53,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           [[ "$GITHUB_REF_TYPE" == tag ]] || VERSION="0.0.0-dev"
           VERSION="$VERSION" ./build.sh release
-          codesign -dv "build/Scarlett Volume.app" 2>&1 | grep -E "^(Authority|Signature)=" || true
+          codesign -dvv "build/Scarlett Volume.app" 2>&1 | grep -E "^(Authority|Timestamp|Signature)=" || true
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
