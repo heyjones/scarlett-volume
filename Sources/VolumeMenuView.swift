@@ -11,6 +11,7 @@ final class VolumeMenuView: NSView {
     private let title = NSTextField(labelWithString: "Scarlett")
     private let value = NSTextField(labelWithString: "…")
     private var lastSent: Int?
+    private var dragging = false
     private let slider = NSSlider(value: 0, minValue: 0, maxValue: Double(Scarlett.positions),
                                   target: nil, action: nil)
 
@@ -33,11 +34,11 @@ final class VolumeMenuView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// Shows the device's state. Leaves the slider alone while it's being dragged.
+    /// Shows the device's state. Leaves the slider alone while the user is dragging it.
     func update(_ s: Scarlett.State) {
         title.stringValue = ["Scarlett", s.model].compactMap { $0 }.joined(separator: " ")
         value.stringValue = s.muted ? "Muted" : "\(s.volume) dB"
-        if NSEvent.pressedMouseButtons == 0 {
+        if !dragging {
             slider.integerValue = s.muted ? 0 : s.position
             lastSent = nil
         }
@@ -53,6 +54,8 @@ final class VolumeMenuView: NSView {
 
     // A continuous slider also fires for sub-step mouse movement; only send real changes.
     @objc private func sliderMoved() {
+        // The slider's last action of a drag (or a click) arrives with the mouse-up.
+        dragging = NSApp.currentEvent?.type != .leftMouseUp
         let position = slider.integerValue
         guard position != lastSent else { return }
         lastSent = position

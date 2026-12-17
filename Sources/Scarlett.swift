@@ -65,12 +65,15 @@ final class Scarlett {
         target = position
         targetLock.unlock()
         if alreadyQueued { return }
+        var taken: Int?  // claimed once, so a retry in run() reuses the same value
         run(completion) { dev, map in
-            self.targetLock.lock()
-            let pos = self.target ?? position
-            self.target = nil
-            self.targetLock.unlock()
-            return try self.apply(pos, unmute: true, dev, map)
+            if taken == nil {
+                self.targetLock.lock()
+                taken = self.target ?? position
+                self.target = nil
+                self.targetLock.unlock()
+            }
+            return try self.apply(taken!, unmute: true, dev, map)
         }
     }
 

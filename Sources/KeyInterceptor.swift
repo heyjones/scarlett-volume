@@ -29,7 +29,7 @@ final class KeyInterceptor {
 
     private(set) var isPaused = false
     private var tap: CFMachPort?
-    private var runLoop: CFRunLoop?
+    private let runLoop = OSAllocatedUnfairLock<CFRunLoop?>(initialState: nil)  // the tap thread's
     private var activity: NSObjectProtocol?
     private var wakeObservers: [NSObjectProtocol] = []
     private var lastTimeout: TimeInterval = -.infinity  // tap thread only
@@ -51,10 +51,11 @@ final class KeyInterceptor {
         CGEvent.tapEnable(tap: tap, enable: false)  // applyState() arms it when wanted
         self.tap = tap
         isPaused = false
+        lastTimeout = -.infinity  // a resume starts with a clean slate; the tap thread isn't running yet
 
         let src = CFMachPortCreateRunLoopSource(nil, tap, 0)
         let t = Thread { [weak self] in
-            self?.runLoop = CFRunLoopGetCurrent()
+            self?.runLoop.withLock { $0 = CFRunLoopGetCurrent() }
             CFRunLoopAddSource(CFRunLoopGetCurrent(), src, .commonModes)
             CFRunLoopRun()
         }
@@ -69,10 +70,11 @@ final class KeyInterceptor {
 
     /// Stops intercepting and releases the tap.
     func stop() {
+        // Invalidating the port removes the thread's only run-loop source, so its run loop
+        // ends even if the thread hasn't reported it yet; stopping it covers the rest.
         if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
-        if let runLoop { CFRunLoopStop(runLoop) }
+        if let loop = runLoop.withLock({ l -> CFRunLoop? in defer { l = nil }; return l }) { CFRunLoopStop(loop) }
         tap = nil
-        runLoop = nil
         applyState()
     }
 
