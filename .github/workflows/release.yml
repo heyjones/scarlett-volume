@@ -1,5 +1,6 @@
 # Builds the app and publishes a GitHub release when a version tag is pushed:
 #   git tag v1.0.0 && git push origin v1.0.0
+# The tag sets the app's version, which the app's update check compares against.
 name: Release
 
 on:
@@ -20,19 +21,27 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           [[ "$GITHUB_REF_TYPE" == tag ]] || VERSION="0.0.0-dev"
-          VERSION="$VERSION" ./build.sh zip
+          VERSION="$VERSION" ./build.sh release
 
-      - name: Upload build artifact
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Scarlett-Volume
-          path: build/Scarlett-Volume.zip
+          path: |
+            build/Scarlett-Volume.dmg
+            build/Scarlett-Volume.zip
 
       - name: Publish release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Scarlett-Volume.zip \
-            --title "Scarlett Volume $GITHUB_REF_NAME" \
-            --notes "Download **Scarlett-Volume.zip**, unzip it and move the app to Applications. See the [install steps](https://github.com/${GITHUB_REPOSITORY}#install): the app isn't notarized, so the first launch needs **Open Anyway** in System Settings → Privacy & Security."
+          cat > notes.md <<EOF
+          **Download [Scarlett-Volume.dmg](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Scarlett-Volume.dmg)**, open it, and drag **Scarlett Volume** to **Applications**.
+
+          The app isn't notarized by Apple, so the first launch needs one extra step: open it, click **Done** on the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Full steps: [Install](https://github.com/${GITHUB_REPOSITORY}#install).
+
+          **Updating from an earlier version?** Quit Scarlett Volume, replace the app in Applications, and allow it again under **Privacy & Security → Accessibility** (macOS treats each new build as a new app).
+          EOF
+          gh release create "$GITHUB_REF_NAME" build/Scarlett-Volume.dmg build/Scarlett-Volume.zip \
+            --title "Scarlett Volume $GITHUB_REF_NAME" --notes-file notes.md

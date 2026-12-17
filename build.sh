@@ -2,7 +2,7 @@
 # Builds a universal "Scarlett Volume.app" into ./build.
 #
 #   ./build.sh            build the app
-#   ./build.sh zip        also make build/Scarlett-Volume.zip for a release
+#   ./build.sh release    also make build/Scarlett-Volume.dmg and .zip for a release
 #
 # Environment:
 #   VERSION            version string (default: 1.0.0)
@@ -15,7 +15,7 @@ VERSION="${VERSION:-1.0.0}"
 IDENTITY="${CODESIGN_IDENTITY:--}"
 MIN_MACOS=14.0
 APP="build/Scarlett Volume.app"
-SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/VolumeHUD.swift Sources/Dial.swift Sources/KeyInterceptor.swift Sources/Trace.swift Sources/VolumeMenuView.swift)
+SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/VolumeHUD.swift Sources/Dial.swift Sources/KeyInterceptor.swift Sources/Trace.swift Sources/VolumeMenuView.swift Sources/UpdateChecker.swift)
 
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -59,7 +59,14 @@ else
 fi
 echo "Built $APP ($VERSION, $(lipo -archs "$APP/Contents/MacOS/ScarlettVolume"))"
 
-if [[ "${1:-}" == "zip" ]]; then
+if [[ "${1:-}" == "release" ]]; then
   ditto -c -k --keepParent "$APP" build/Scarlett-Volume.zip
-  echo "Packed build/Scarlett-Volume.zip"
+  # Disk image that opens to the app next to an Applications shortcut, for drag-to-install.
+  STAGE=build/dmg
+  mkdir -p "$STAGE"
+  cp -R "$APP" "$STAGE/"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -quiet -volname "Scarlett Volume" -srcfolder "$STAGE" -ov -format UDZO build/Scarlett-Volume.dmg
+  rm -rf "$STAGE"
+  echo "Packed build/Scarlett-Volume.dmg and build/Scarlett-Volume.zip"
 fi

@@ -7,6 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let scarlett = Scarlett()
     private let keys = KeyInterceptor()
     private let hud = VolumeHUD()
+    private let updates = UpdateChecker()
+    private var updateItem: NSMenuItem!
+    private var autoUpdateItem: NSMenuItem!
     private var statusItem: NSStatusItem!
     private let volumeView = VolumeMenuView()
     private var pausedItem: NSMenuItem!
@@ -31,10 +34,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(pausedItem)
         permissionItem = NSMenuItem(title: "Grant Accessibility Access…", action: #selector(openAccessibility), keyEquivalent: "")
         menu.addItem(permissionItem)
+        updateItem = NSMenuItem(title: "", action: #selector(openReleasePage), keyEquivalent: "")
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
         menu.addItem(loginItem)
+        menu.addItem(NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""))
+        autoUpdateItem = NSMenuItem(title: "Check for Updates Automatically", action: #selector(toggleAutoUpdates), keyEquivalent: "")
+        menu.addItem(autoUpdateItem)
         menu.addItem(.separator())
+        let versionItem = NSMenuItem(title: "Scarlett Volume \(UpdateChecker.currentVersion)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q"))
         menu.delegate = self
         statusItem.menu = menu
@@ -52,6 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keys.onPaused = { [weak self] in
             self?.hud.showMessage("Volume keys paused: the Mac was responding slowly.")
         }
+
+        updates.onUpdateFound = { [weak self] _ in self?.showAvailableUpdate() }
+        updates.startAutomaticChecks()
 
         startKeys(prompt: true)
         refreshState()
@@ -119,6 +134,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
+    // MARK: - Updates
+
+    private func showAvailableUpdate() {
+        guard let release = updates.available else { updateItem.isHidden = true; return }
+        updateItem.title = "Update Available: Version \(release.version)…"
+        updateItem.isHidden = false
+    }
+
+    @objc private func openReleasePage() {
+        NSWorkspace.shared.open(updates.available?.page ?? UpdateChecker.releasesPage)
+    }
+
+    @objc private func checkForUpdates() {
+        updates.check { [weak self] result in
+            self?.showAvailableUpdate()
+            let alert = NSAlert()
+            switch result {
+            case .available(let release):
+                alert.messageText = "Scarlett Volume \(release.version) is available"
+                alert.informativeText = "You have version \(UpdateChecker.currentVersion). Download the new version from GitHub, then replace the app in your Applications folder."
+                alert.addButton(withTitle: "Download")
+                alert.addButton(withTitle: "Later")
+            case .upToDate:
+                alert.messageText = "Scarlett Volume is up to date"
+                alert.informativeText = "Version \(UpdateChecker.currentVersion) is the latest."
+            case .failed(let reason):
+                alert.messageText = "Couldn't check for updates"
+                alert.informativeText = reason
+            }
+            NSApp.activate()
+            if alert.runModal() == .alertFirstButtonReturn, case .available(let release) = result {
+                NSWorkspace.shared.open(release.page)
+            }
+        }
+    }
+
+    @objc private func toggleAutoUpdates() {
+        updates.checksAutomatically.toggle()
+    }
+
     @objc private func toggleLogin() {
         let svc = SMAppService.mainApp
         do {
@@ -132,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        autoUpdateItem.state = updates.checksAutomatically ? .on : .off
         permissionItem.isHidden = AXIsProcessTrusted()
         pausedItem.isHidden = !keys.isPaused
         refreshState()

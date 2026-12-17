@@ -4,71 +4,139 @@
 
 # Scarlett Volume
 
-Make your Mac's keyboard volume keys control a **Focusrite Scarlett 4th Gen**
-interface's hardware monitor level. That's the same level the front-panel dial
-sets.
+**Use your Mac's volume keys to control a Focusrite Scarlett 4th Gen interface.**
+They set the interface's own hardware output level, the same level as the
+Output knob on the front panel.
 
-macOS can't change the Scarlett's volume on its own: the volume keys and the
-menu-bar slider do nothing while the Scarlett is your output. This small
-menu-bar app catches the volume keys and sends the new level straight to the
-interface over USB.
+Normally the volume keys do nothing while a Scarlett is your sound output,
+because macOS has no way to change its level. Scarlett Volume is a small
+menu-bar app that catches the keys and sends the new level to the interface
+over USB.
 
-## Features
+[**Download the latest version**](../../releases/latest) · macOS 14 or later ·
+Apple Silicon and Intel · Free and open source
 
-- **Volume up/down** in 16 steps of 4 dB, like the macOS slider.
-  **Shift+Option** + volume gives 64 fine steps of 1 dB.
-- **Mute** toggles the interface's hardware mute, the same as the front-panel mute.
-  Like macOS, stepping down to the bottom mutes, and volume up unmutes.
-- A **volume slider** in the menu for any level in 1 dB steps, between the
-  key steps. Dragging to the bottom mutes.
-- A menu-bar dial that shows the current level at a glance, and an on-screen
-  volume indicator.
-- The keys are only taken over while a Scarlett is your sound output. With any
-  other output they work normally.
-- The physical dial keeps working. Both set the same level.
-- Works on its own: Focusrite Control 2 isn't needed.
-- **Open at Login** option.
+## What it does
 
-## Supported devices
+<p align="center">
+  <img src="docs/overlay.png" alt="The on-screen volume indicator in dark and light mode" width="248">
+</p>
 
-| Interface               | Status                     |
-|-------------------------|----------------------------|
-| Scarlett 18i20 4th Gen  | Tested                     |
+- **Volume keys:** volume up and down change the Scarlett's output level in 16
+  steps of 4 dB, like the macOS volume steps. Hold **Shift+Option** for 64 fine
+  steps of 1 dB.
+- **Mute:** the mute key turns the Scarlett's own mute on and off, the same as
+  the **Mute** button on the front panel. Stepping down to the bottom also
+  mutes, and pressing volume up unmutes, as on any Mac.
+- **On-screen indicator:** a dial drawn like the Scarlett's Output knob. Its
+  light fades as it reaches the current level, just like the ring on the
+  interface. It also shows which model is connected.
+- **Menu-bar dial:** the same dial in the menu bar, so you can see the level at
+  a glance.
+
+  <img src="docs/menubar.png" alt="The menu-bar dial at off, 25%, 50%, 100% and muted" width="348">
+
+- **Volume slider:** click the dial in the menu bar for a slider that sets any
+  level in 1 dB steps, between the key steps.
+- **Front panel still works:** the app and the Output knob set the same level,
+  so use whichever is closer.
+- **Only takes over when needed:** the keys control the Scarlett only while it's
+  your sound output. Switch to headphones, AirPods or another output, and they
+  work normally.
+- **Update check:** the app tells you when a new version is out (see
+  [Updates](#updates)).
+- **Open at Login,** from the menu.
+
+You don't need Focusrite Control 2 for any of this.
+
+## Compatibility
+
+| Interface               | Status                      |
+|-------------------------|-----------------------------|
+| Scarlett 18i20 4th Gen  | Works (tested)              |
 | Scarlett 18i16 4th Gen  | Should work, not yet tested |
 | Scarlett 16i16 4th Gen  | Should work, not yet tested |
 
-The smaller 4th Gen models (Solo, 2i2, 4i4) and older generations use a
-different protocol and aren't supported. If you try an untested model, please
-open an issue and say how it went.
+Other Scarlett models aren't supported:
 
-Requires macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
+- The **Solo, 2i2 and 4i4 4th Gen** use a different control protocol.
+- **Earlier generations** (1st to 3rd Gen) use a different protocol too, and
+  many of their monitor knobs are analogue, so software can't change them.
+
+If you try an 18i16 or 16i16, please
+[open an issue](../../issues) and say how it went.
+
+**Requirements:** macOS 14 (Sonoma) or later, on an Apple Silicon or Intel Mac.
 
 ## Install
 
-1. Download `Scarlett-Volume.zip` from the
-   [latest release](../../releases/latest) and unzip it.
-2. Move **Scarlett Volume.app** to your **Applications** folder.
-3. Open it. The app isn't notarized by Apple, so macOS will block it the first
-   time:
-   - Click **Done** on the warning.
-   - Go to **System Settings → Privacy & Security**, scroll down, and click
-     **Open Anyway** next to "Scarlett Volume".
-4. When asked, allow the app under **System Settings → Privacy & Security →
-   Accessibility**. That permission is what lets it catch the volume keys.
-   If it isn't listed, click **+** and choose the app.
-5. A dial icon appears in the menu bar. Turn on **Open at Login** there if you
-   want it to start automatically.
+1. Download **Scarlett-Volume.dmg** from the
+   [latest release](../../releases/latest).
+2. Open it and drag **Scarlett Volume** into **Applications**.
+3. Open Scarlett Volume from Applications. Because it isn't notarized by Apple,
+   macOS blocks it the first time:
+   1. Click **Done** on the warning.
+   2. Open **System Settings → Privacy & Security**, scroll down, and click
+      **Open Anyway** next to "Scarlett Volume". Confirm with your password or
+      Touch ID.
+4. Allow **Accessibility** access when asked: open **System Settings → Privacy &
+   Security → Accessibility** and switch on **Scarlett Volume**. If it isn't in
+   the list, click **+** and choose it from Applications. The app needs this to
+   catch the volume keys, and it starts working a couple of seconds later.
+5. The dial appears in your menu bar. Choose **Open at Login** from its menu so
+   it starts with your Mac.
 
-### Focusrite Control 2
+Make sure the Scarlett is your sound output (in the menu bar's Sound menu, or
+**System Settings → Sound**), then press a volume key.
 
-You don't need Focusrite Control 2. If you do use it, **quit it when you want
-the volume keys to work**. While it's open, it keeps the interface's control
-channel to itself, and the app shows "Focusrite Control 2 is open" when you
-press a key.
+## Updates
 
-The app only holds the control channel for 3 seconds after a key press. If
-Focusrite Control 2 can't find the interface when it starts, wait a few seconds
-and open it again.
+Scarlett Volume checks GitHub for a new version once a day. When there is one,
+its menu shows **Update Available**. You can also choose **Check for Updates…**
+at any time, or turn off **Check for Updates Automatically**.
+
+The check only asks GitHub which version is the latest. It sends nothing about
+you or your Mac, and it never downloads or installs anything by itself.
+
+To update:
+
+1. Quit Scarlett Volume from its menu.
+2. Download the new **Scarlett-Volume.dmg** and drag the app into Applications,
+   replacing the old one.
+3. Open it, then switch **Scarlett Volume** on again under **Privacy & Security
+   → Accessibility**. macOS treats each new build as a new app, so the previous
+   permission doesn't carry over. If the list shows an old entry that doesn't
+   work, remove it with **−** and add the app again.
+
+## Good to know
+
+- **Focusrite Control 2:** quit it when you want to use the volume keys. While
+  it's open, it keeps the Scarlett's control connection to itself, and
+  pressing a key shows "Focusrite Control 2 is open". Scarlett Volume only holds
+  that connection for 3 seconds after a key press or slider change. If Focusrite
+  Control 2 can't find the interface when you open it, wait a moment and try
+  again.
+- **The Sound menu slider:** the slider in macOS's own Sound menu and Control
+  Center still can't change the Scarlett. Use the keys or this app's slider.
+- **Very quiet levels:** the keys and slider cover the top 64 dB. If you've
+  turned the front-panel knob below that, the next volume-up press jumps to
+  -60 dB.
+- **If your Mac is struggling:** the app gets out of the way. If macOS reports
+  it slow to handle key presses twice in a minute (for example when memory runs
+  out), it stops catching the keys and shows **Volume Keys Paused: Resume** in
+  its menu, so your keyboard and mouse are never held up.
+
+## Privacy
+
+Scarlett Volume:
+
+- talks only to your Scarlett over USB, and to GitHub for the daily update check;
+- doesn't collect or send any data;
+- doesn't log your keystrokes. It only looks at the volume and mute keys, and
+  only while a Scarlett is your sound output.
+
+macOS lists the app under **Accessibility** because catching keys system-wide
+needs that permission.
 
 ## Build from source
 
@@ -81,76 +149,88 @@ cd scarlett-volume
 open "build/Scarlett Volume.app"
 ```
 
-`build.sh` builds a universal (Apple Silicon + Intel) app and signs it ad hoc.
-To sign with your own certificate, set `CODESIGN_IDENTITY`:
+`build.sh` builds a universal app (Apple Silicon + Intel). Options:
+
+| Command / variable          | What it does                                                  |
+|-----------------------------|---------------------------------------------------------------|
+| `./build.sh release`        | Also makes `Scarlett-Volume.dmg` and `.zip` in `build/`       |
+| `VERSION=1.2.0`             | Sets the app's version (default `1.0.0`)                      |
+| `CODESIGN_IDENTITY="…"`     | Signs with your certificate instead of ad hoc                 |
+| `DIAGNOSTICS=1`             | Includes the stress-test mode (see [Diagnostics](#diagnostics)) |
+
+With the default ad-hoc signing, macOS treats every rebuild as a new app, so
+you have to allow Accessibility again each time. Signing with a certificate,
+for example your own Apple Development certificate, keeps the permission across
+rebuilds:
 
 ```bash
-CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./build.sh
+CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)" ./build.sh
 ```
 
-Each rebuild with ad-hoc signing looks like a new app to macOS. Remove the old
-entry from the Accessibility list and allow the new one.
+### Releasing
+
+Push a version tag to publish a release:
+
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+The [release workflow](.github/workflows/release.yml) builds the app with that
+version and attaches the `.dmg` and `.zip` to a new GitHub release. Installed
+copies then find it through their update check.
 
 ## How it works
 
-The 16i16, 18i16 and 18i20 4th Gen have a vendor-specific USB interface named
-"Focusrite Control", which macOS leaves unclaimed. Focusrite Control 2 uses it
-to change the interface's settings, through the Focusrite Control Protocol
-(FCP).
+The 16i16, 18i16 and 18i20 4th Gen have a USB interface of their own called
+"Focusrite Control", which macOS doesn't use. Focusrite Control 2 uses it to
+change the interface's settings, through the Focusrite Control Protocol (FCP).
+Scarlett Volume speaks the same protocol through IOKit:
 
-This app opens that interface with IOKit and speaks the same protocol:
+1. It runs the protocol's start-up handshake.
+2. It reads the map of settings the interface publishes about itself, to find
+   the master volume and mute. Nothing is hard-coded, so this keeps working
+   after firmware updates.
+3. For each key press or slider move, it reads the current level (the knob may
+   have moved), writes the new one, and tells the interface to apply it. A
+   change takes about 15 ms.
 
-1. It runs the protocol's init handshake.
-2. It reads the map of settings the device publishes about itself, to find the
-   addresses of `masterVolume` and `muteSwitch`. These aren't hard-coded, so
-   they stay correct across firmware updates.
-3. On each key press, it reads the current level (the dial may have moved),
-   writes the new level, and sends a notify so the device applies it.
+The volume keys are caught with a macOS event tap. Event taps sit in the path
+of all keyboard and mouse input, so a slow one can freeze the whole Mac. This
+one:
 
-The interface is released after 3 idle seconds. macOS only lets one app hold it
-at a time, which is why the app and Focusrite Control 2 can't control the
-interface at the same moment.
+- is only switched on while a Scarlett is your sound output;
+- runs on its own high-priority thread, never the app's main thread;
+- does almost no work per event;
+- switches itself off if macOS ever reports it as slow.
 
-The code is in [`Sources/`](Sources):
+### Code
 
-- [`fcp.c`](Sources/fcp.c): the USB transport and protocol commands.
-- [`Scarlett.swift`](Sources/Scarlett.swift): the device map and volume logic.
-- [`App.swift`](Sources/App.swift): the menu bar and key capture.
+| File | What's in it |
+|------|--------------|
+| [`fcp.c`](Sources/fcp.c) | USB transport and protocol commands |
+| [`Scarlett.swift`](Sources/Scarlett.swift) | Device map, volume steps and mute |
+| [`KeyInterceptor.swift`](Sources/KeyInterceptor.swift) | The volume-key event tap |
+| [`Dial.swift`](Sources/Dial.swift) | The dial drawing, shared by the menu bar and the overlay |
+| [`VolumeHUD.swift`](Sources/VolumeHUD.swift) | The on-screen indicator |
+| [`VolumeMenuView.swift`](Sources/VolumeMenuView.swift) | The menu's volume slider |
+| [`UpdateChecker.swift`](Sources/UpdateChecker.swift) | The GitHub update check |
+| [`App.swift`](Sources/App.swift) | The menu bar and wiring |
 
-[`tools/`](tools) has small command-line helpers for experimenting (they default
-to the 18i20), and `make-artwork.swift`, which draws the app icon and the header
-above: `swift tools/make-artwork.swift`.
+[`tools/`](tools) has command-line helpers for experimenting with the protocol
+(they default to the 18i20), and `make-artwork.swift`, which draws the app icon
+and the header above.
 
-## Diagnostics
-
-Two environment variables help investigate input latency:
+### Diagnostics
 
 ```bash
-# Write a timing trace of every intercepted event and USB command
+# Write a timing trace of every intercepted key and USB command
 open --env SCARLETT_TRACE=/tmp/scarlett-trace.log "build/Scarlett Volume.app"
 
-# Stress test (needs a DIAGNOSTICS=1 ./build.sh build): block the app's main
-# thread 5 s out of every 10. Mouse and keyboard must stay smooth; only the
-# indicator may lag.
+# Stress test (needs a DIAGNOSTICS=1 build): blocks the app's main thread
+# 5 s out of every 10. Mouse and keyboard must stay smooth throughout.
 open --env SCARLETT_STRESS=1 --env SCARLETT_TRACE=/tmp/scarlett-trace.log "build/Scarlett Volume.app"
 ```
-
-To keep the Accessibility permission across rebuilds, sign with a stable
-certificate, for example your own Apple Development certificate:
-`CODESIGN_IDENTITY="Apple Development: …" ./build.sh`.
-
-## Known issues
-- **Volume keys pause if the Mac is very slow.** The app intercepts the keys
-  with an event tap. macOS input waits on every event tap, so a slow one can
-  freeze the keyboard and mouse. To make sure that can't happen, the tap runs on
-  its own high-priority thread, does almost no work, and is only switched on
-  while a Scarlett is the selected output. If macOS still reports it
-  as too slow twice in a minute (for example when memory is exhausted), the app
-  stops intercepting and shows **Volume Keys Paused: Resume** in its menu.
-- The macOS menu-bar and Control Center volume sliders still can't control the
-  Scarlett. Only the keys can.
-- The volume keys don't work while Focusrite Control 2 is open.
-  See [Focusrite Control 2](#focusrite-control-2).
 
 ## Credits
 
