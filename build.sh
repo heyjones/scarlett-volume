@@ -6,7 +6,8 @@
 #
 # Environment:
 #   VERSION            version string (default: 1.0.0)
-#   CODESIGN_IDENTITY  signing identity (default: "-", ad-hoc)
+#   CODESIGN_IDENTITY  signing identity: name or SHA-1 hash (default: "-", ad-hoc)
+#   CODESIGN_KEYCHAIN  keychain holding that identity (default: the search list)
 #   DIAGNOSTICS=1      include the SCARLETT_STRESS stress-test mode
 set -euo pipefail
 cd "${0:A:h}"
@@ -55,7 +56,9 @@ PLIST
 if [[ "$IDENTITY" == "-" ]]; then
   codesign --force --sign - "$APP"
 else
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+  KEYCHAIN_ARGS=()
+  [[ -n "${CODESIGN_KEYCHAIN:-}" ]] && KEYCHAIN_ARGS=(--keychain "$CODESIGN_KEYCHAIN")
+  codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" --sign "$IDENTITY" "$APP"
 fi
 echo "Built $APP ($VERSION, $(lipo -archs "$APP/Contents/MacOS/ScarlettVolume"))"
 
