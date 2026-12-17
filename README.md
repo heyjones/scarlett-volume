@@ -227,8 +227,8 @@ one:
 | [`App.swift`](Sources/App.swift) | The menu bar and wiring |
 
 [`tools/`](tools) has command-line helpers for experimenting with the protocol
-(they default to the 18i20), and `make-artwork.swift`, which draws the app icon
-and the header above.
+(they default to the 18i20). `tools/make-artwork.sh` redraws the app icon and the
+header above with the app's own dial code, so they always match the app.
 
 ### Diagnostics
 
