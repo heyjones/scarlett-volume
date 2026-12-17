@@ -16,6 +16,10 @@ over USB.
 [**Download the latest version**](../../releases/latest) · macOS 14 or later ·
 Apple Silicon and Intel · Free and open source
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Pressing volume up steps the Scarlett's level up on the on-screen dial" width="420">
+</p>
+
 ## What it does
 
 <p align="center">
@@ -64,7 +68,7 @@ Other Scarlett models aren't supported:
   many of their monitor knobs are analogue, so software can't change them.
 
 If you try an 18i16 or 16i16, please
-[open an issue](../../issues) and say how it went.
+[send a model report](../../issues/new?template=model-report.yml) and say how it went.
 
 **Requirements:** macOS 14 (Sonoma) or later, on an Apple Silicon or Intel Mac.
 

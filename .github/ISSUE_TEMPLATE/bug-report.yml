@@ -1,0 +1,47 @@
+name: Bug report
+description: Something isn't working as described in the README.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Interface
+      options:
+        - Scarlett 18i20 4th Gen
+        - Scarlett 18i16 4th Gen
+        - Scarlett 16i16 4th Gen
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Scarlett Volume version (bottom of its menu) and macOS version.
+      placeholder: "Scarlett Volume 1.0.0, macOS 27.2"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checked
+      options:
+        - label: The Scarlett is the selected sound output
+        - label: Scarlett Volume is switched on under Privacy & Security → Accessibility
+        - label: Focusrite Control 2 is not open
+  - type: textarea
+    id: trace
+    attributes:
+      label: Trace (optional)
+      description: |
+        For key or timing problems, quit the app and run
+        `open --env SCARLETT_TRACE=/tmp/scarlett-trace.log "/Applications/Scarlett Volume.app"`,
+        reproduce the problem, then paste `/tmp/scarlett-trace.log` here. It contains timings and levels only, not your typing.
+      render: text

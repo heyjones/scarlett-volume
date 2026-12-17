@@ -102,3 +102,24 @@ let header = png(width: hw * 2, height: hh * 2) {
 try fm.createDirectory(at: root.appendingPathComponent("docs"), withIntermediateDirectories: true)
 try header.write(to: root.appendingPathComponent("docs/header.png"))
 print("Wrote docs/header.png")
+
+// Social preview for link cards (GitHub: Settings → Social preview), 1280x640, full bleed.
+let social = png(width: 1280, height: 640) {
+    NSGradient(starting: graphiteTop, ending: graphiteBottom)!.draw(in: NSRect(x: 0, y: 0, width: 1280, height: 640), angle: -90)
+    let ctx = NSGraphicsContext.current!.cgContext
+    ctx.saveGState()
+    ctx.translateBy(x: 70, y: 130)
+    drawIcon(size: 380)
+    ctx.restoreGState()
+    NSAttributedString(string: "Scarlett Volume", attributes: [
+        .font: NSFont.systemFont(ofSize: 76, weight: .bold), .foregroundColor: NSColor.white, .kern: -1.5,
+    ]).draw(at: NSPoint(x: 480, y: 340))
+    NSAttributedString(string: "Mac volume keys for the\nFocusrite Scarlett 4th Gen", attributes: [
+        .font: NSFont.systemFont(ofSize: 36, weight: .medium), .foregroundColor: NSColor(white: 1, alpha: 0.7),
+    ]).draw(at: NSPoint(x: 484, y: 220))
+    NSAttributedString(string: "16i16 · 18i16 · 18i20   ·   free & open source", attributes: [
+        .font: NSFont.monospacedSystemFont(ofSize: 22, weight: .regular), .foregroundColor: NSColor(white: 1, alpha: 0.4),
+    ]).draw(at: NSPoint(x: 486, y: 160))
+}
+try social.write(to: root.appendingPathComponent("docs/social-preview.png"))
+print("Wrote docs/social-preview.png")

@@ -1,0 +1,40 @@
+name: Model report
+description: Tell us whether Scarlett Volume works with your interface (especially the 18i16 or 16i16).
+title: "Model report: "
+labels: ["model report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Scarlett Volume! The 18i20 4th Gen is tested; reports for the **18i16** and **16i16** help everyone.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Interface
+      options:
+        - Scarlett 18i16 4th Gen
+        - Scarlett 16i16 4th Gen
+        - Scarlett 18i20 4th Gen
+        - Other (say which below)
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      options:
+        - label: Volume up / down changes the level
+        - label: Mute key mutes and unmutes
+        - label: Menu slider sets the level
+        - label: The menu shows the right model name
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Scarlett Volume version (bottom of its menu), macOS version, and the interface's firmware if you know it.
+      placeholder: "Scarlett Volume 1.0.0, macOS 27.2, firmware 2417"
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: Problems, error messages from the app's menu or on-screen indicator, or other observations.
