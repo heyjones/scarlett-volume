@@ -12,42 +12,65 @@ final class Scarlett {
         var muted: Bool
         /// Position on a 0...64 scale (64 = 0 dB, 0 = off), like the macOS slider.
         var position: Int
+        /// The connected model, e.g. "18i20".
+        var model: String? = nil
+
+        /// The position as 0...1, for drawing.
+        var level: Double { Double(position) / Double(Scarlett.positions) }
     }
 
     /// macOS-style scale: 16 coarse steps (4 dB) or 64 fine steps (1 dB) covering
     /// the top 64 dB. The bottom position is the interface's minimum (fully off).
     static let positions = 64
+    static let coarseSteps = 16
 
     private struct Member { let offset: UInt32; let size: UInt32; let notify: UInt32 }
     private struct Map { let volume: Member; let mute: Member; let minVolume: Int; let maxVolume: Int }
+    private typealias Model = (pid: UInt16, name: String)
 
-    static let productIDs: [UInt16] = [0x821d, 0x821c, 0x821b] // 18i20, 18i16, 16i16
+    /// Supported models by USB product ID, in the order they're looked for.
+    private static let models: [Model] = [(0x821d, "18i20"), (0x821c, "18i16"), (0x821b, "16i16")]
 
     private let queue = DispatchQueue(label: "scarlett.fcp")
     private var dev: OpaquePointer?
     private var map: Map?
+    private var connected: Model?
     private var idleClose: DispatchWorkItem?
+
+    // Latest-wins slot for setPosition, so a dragged slider never builds a backlog.
+    private let targetLock = NSLock()
+    private var target: Int?
 
     /// One volume-key press. Coarse steps snap to the 16-step grid, as macOS does.
     func step(up: Bool, fine: Bool, completion: @escaping (Result<State, Error>) -> Void) {
         run(completion) { dev, map in
             let pos = self.position(of: try self.read(dev, map.volume), map)
-            var next: Int
+            let next: Int
             if fine {
                 next = pos + (up ? 1 : -1)
             } else {
-                let g = Scarlett.positions / 16
+                let g = Scarlett.positions / Scarlett.coarseSteps
                 next = up ? (pos / g + 1) * g : (pos % g == 0 ? pos - g : pos - pos % g)
             }
-            next = min(max(next, 0), Scarlett.positions)
-            let vol = self.volume(at: next, map)
-            try self.write(dev, map.volume, vol)
-            var muted = try self.read(dev, map.mute) != 0
-            if up && muted {
-                try self.write(dev, map.mute, 0)
-                muted = false
-            }
-            return State(volume: vol, muted: muted, position: next)
+            // A step down above the bottom leaves mute as it is.
+            return try self.apply(next, unmute: up, dev, map)
+        }
+    }
+
+    /// Sets an exact level (0...positions), e.g. from the menu slider. Calls made
+    /// while one is in flight collapse into the latest.
+    func setPosition(_ position: Int, completion: @escaping (Result<State, Error>) -> Void) {
+        targetLock.lock()
+        let alreadyQueued = target != nil
+        target = position
+        targetLock.unlock()
+        if alreadyQueued { return }
+        run(completion) { dev, map in
+            self.targetLock.lock()
+            let pos = self.target ?? position
+            self.target = nil
+            self.targetLock.unlock()
+            return try self.apply(pos, unmute: true, dev, map)
         }
     }
 
@@ -65,6 +88,21 @@ final class Scarlett {
             let vol = try self.read(dev, map.volume)
             return State(volume: vol, muted: try self.read(dev, map.mute) != 0, position: self.position(of: vol, map))
         }
+    }
+
+    /// Writes a position, with the one mute rule shared by the keys and the slider:
+    /// like macOS, the bottom mutes, and `unmute` clears mute anywhere above it.
+    private func apply(_ position: Int, unmute: Bool, _ dev: OpaquePointer, _ map: Map) throws -> State {
+        let pos = min(max(position, 0), Scarlett.positions)
+        let vol = volume(at: pos, map)
+        try write(dev, map.volume, vol)
+        var muted = try read(dev, map.mute) != 0
+        let wantMuted = pos == 0 || (muted && !unmute)
+        if wantMuted != muted {
+            try write(dev, map.mute, wantMuted ? 1 : 0)
+            muted = wantMuted
+        }
+        return State(volume: vol, muted: muted, position: pos)
     }
 
     private func position(of volume: Int, _ map: Map) -> Int {
@@ -98,9 +136,10 @@ final class Scarlett {
                 result = .failure(error)
             }
             self.scheduleClose()
+            let named = result.map { state -> State in var s = state; s.model = self.connected?.name; return s }
             Trace.log(String(format: "usb op waited=%.1fms ran=%.1fms %@", started - queued, Trace.nowMs() - started,
                              (try? result.get()).map { "volume=\($0.volume) muted=\($0.muted)" } ?? "ERROR \(result)"))
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async { completion(named) }
         }
     }
 
@@ -108,11 +147,12 @@ final class Scarlett {
         if let dev, let map { return (dev, map) }
         let t0 = Trace.nowMs()
         defer { Trace.log(String(format: "usb open took %.1fms", Trace.nowMs() - t0)) }
-        var lastError = "Scarlett 4th Gen (16i16/18i16/18i20) not found"
-        for pid in Scarlett.productIDs {
-            if let d = fcp_open(pid) {
+        var lastError = "Scarlett 4th Gen (\(Scarlett.models.map(\.name).joined(separator: "/"))) not found"
+        for model in Scarlett.models {
+            if let d = fcp_open(model.pid) {
                 dev = d
-                if map == nil { map = try loadMap(d) }
+                if map == nil || connected?.pid != model.pid { map = try loadMap(d) }  // a different model may be plugged in
+                connected = model
                 return (d, map!)
             }
             let msg = String(cString: fcp_last_error())

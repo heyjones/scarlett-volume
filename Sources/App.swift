@@ -8,18 +8,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let keys = KeyInterceptor()
     private let hud = VolumeHUD()
     private var statusItem: NSStatusItem!
-    private var stateItem: NSMenuItem!
+    private let volumeView = VolumeMenuView()
     private var pausedItem: NSMenuItem!
     private var permissionItem: NSMenuItem!
     private var loginItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = MenuBarIcon.image(lit: nil)
+        statusItem.button?.image = MenuBarIcon.image(level: nil)
 
         let menu = NSMenu()
-        stateItem = NSMenuItem(title: "Scarlett: …", action: nil, keyEquivalent: "")
-        menu.addItem(stateItem)
+        let volumeItem = NSMenuItem()
+        volumeItem.view = volumeView
+        menu.addItem(volumeItem)
+        menu.addItem(.separator())
+        volumeView.onChange = { [weak self] position in
+            guard let self else { return }
+            self.scarlett.setPosition(position) { [weak self] in self?.update(with: $0) }
+        }
         pausedItem = NSMenuItem(title: "Volume Keys Paused: Resume", action: #selector(resumeKeys), keyEquivalent: "")
         pausedItem.isHidden = true
         menu.addItem(pausedItem)
@@ -89,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         update(with: result)
         switch result {
         case .success(let s):
-            hud.show(volume: s.volume, muted: s.muted, fraction: Double(s.position) / Double(Scarlett.positions))
+            hud.show(level: s.level, muted: s.muted, model: s.model)
         case .failure(let e):
             hud.showMessage(e.localizedDescription)
         }
@@ -102,10 +108,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func update(with result: Result<Scarlett.State, Error>) {
         switch result {
         case .success(let s):
-            statusItem.button?.image = MenuBarIcon.image(lit: (s.position + 3) / 4, muted: s.muted)
-            stateItem.title = s.muted ? "Scarlett: muted (\(s.volume) dB)" : "Scarlett: \(s.volume) dB"
+            statusItem.button?.image = MenuBarIcon.image(level: s.level, muted: s.muted)
+            volumeView.update(s)
         case .failure(let e):
-            stateItem.title = "Scarlett: \(e.localizedDescription)"
+            volumeView.showUnavailable(e.localizedDescription)
         }
     }
 

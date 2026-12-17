@@ -2,16 +2,25 @@
 
 import AppKit
 
-/// A small on-screen indicator, similar to the macOS volume overlay.
+/// A small on-screen indicator: the same dial as the menu-bar icon, in a single
+/// colour that follows light and dark mode. Warnings get a wider layout with text.
 final class VolumeHUD {
     private let panel: NSPanel
-    private let icon = NSImageView()
-    private let label = NSTextField(labelWithString: "")
-    private let bar = SegmentBar()
+    private let dial = DialView()
+    private let warning = NSImageView()
+    private let message = NSTextField(labelWithString: "")
+    private let model = NSTextField(labelWithString: "")
     private var hideWork: DispatchWorkItem?
 
+    private static let dialSize = NSSize(width: 112, height: 112)
+    private static let dialDiameter: CGFloat = 72
+    /// How far the model name's frame sits below the line through the arc's ends,
+    /// tuned by eye so the space under it matches the space above the arc.
+    private static let modelLabelDrop: CGFloat = 14
+    private static let messageSize = NSSize(width: 320, height: 72)
+
     init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 220, height: 64),
+        panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.dialSize),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .statusBar
         panel.isOpaque = false
@@ -19,50 +28,66 @@ final class VolumeHUD {
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
-        let fx = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
+        let fx = NSVisualEffectView(frame: NSRect(origin: .zero, size: Self.dialSize))
         fx.material = .hudWindow
         fx.state = .active
         fx.wantsLayer = true
-        fx.layer?.cornerRadius = 14
+        fx.layer?.cornerRadius = 22
+        fx.autoresizingMask = [.width, .height]
         panel.contentView = fx
 
-        icon.frame = NSRect(x: 14, y: 18, width: 28, height: 28)
-        icon.symbolConfiguration = .init(pointSize: 20, weight: .regular)
-        label.frame = NSRect(x: 50, y: 34, width: 156, height: 18)
-        label.font = .systemFont(ofSize: 13, weight: .medium)
-        bar.frame = NSRect(x: 50, y: 12, width: 156, height: 16)
-        [icon, label, bar].forEach(fx.addSubview)
+        warning.symbolConfiguration = .init(pointSize: 28, weight: .regular)
+        warning.contentTintColor = .labelColor
+        warning.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        message.font = .systemFont(ofSize: 13, weight: .medium)
+        message.textColor = .labelColor
+        message.maximumNumberOfLines = 2
+        message.lineBreakMode = .byWordWrapping
+        model.font = .systemFont(ofSize: 9, weight: .medium)
+        model.textColor = .tertiaryLabelColor
+        model.alignment = .center
+        [dial, warning, message, model].forEach(fx.addSubview)
     }
 
-    func show(volume: Int, muted: Bool, fraction frac: Double) {
+    /// - Parameters:
+    ///   - level: 0...1.
+    ///   - model: shown subtly under the dial, e.g. "18i20".
+    func show(level: Double, muted: Bool, model name: String?) {
         layout(message: false)
-        bar.lit = muted ? 0 : Int((frac * 16).rounded(.up))
-        label.stringValue = muted ? "Scarlett — Muted" : "Scarlett  \(volume) dB"
-        let symbol = muted ? "speaker.slash.fill" : frac > 0.66 ? "speaker.wave.3.fill" : frac > 0.33 ? "speaker.wave.2.fill" : "speaker.wave.1.fill"
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        dial.level = level
+        dial.muted = muted
+        model.stringValue = name ?? ""
         present(for: 1.2)
     }
 
     /// Shows a short message, e.g. when the interface can't be reached.
     func showMessage(_ text: String) {
         layout(message: true)
-        label.stringValue = text
-        icon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        message.stringValue = text
         present(for: 3)
     }
 
-    private func layout(message: Bool) {
-        bar.isHidden = message
-        label.maximumNumberOfLines = message ? 2 : 1
-        label.lineBreakMode = .byWordWrapping
-        panel.setContentSize(NSSize(width: message ? 320 : 220, height: 64))
-        panel.contentView?.frame = NSRect(origin: .zero, size: panel.frame.size)
-        label.frame = message ? NSRect(x: 50, y: 8, width: 256, height: 48)
-                              : NSRect(x: 50, y: 34, width: 156, height: 18)
+    private func layout(message isMessage: Bool) {
+        let size = isMessage ? Self.messageSize : Self.dialSize
+        panel.setContentSize(size)
+        dial.isHidden = isMessage
+        warning.isHidden = !isMessage
+        message.isHidden = !isMessage
+        model.isHidden = isMessage
+        if isMessage {
+            warning.frame = NSRect(x: 16, y: 18, width: 36, height: 36)
+            message.frame = NSRect(x: 64, y: 14, width: size.width - 80, height: 44)
+        } else {
+            let d = Self.dialDiameter
+            dial.frame = NSRect(x: (size.width - d) / 2, y: (size.height - d) / 2, width: d, height: d)
+            // The model name sits in the gap between the arc's two ends, centred under the knob.
+            let ends = Dial.arcEndOffset(radius: d / 2)
+            model.frame = NSRect(x: dial.frame.midX - ends.dx, y: dial.frame.midY - ends.dy - Self.modelLabelDrop,
+                                 width: ends.dx * 2, height: 13)
+        }
     }
 
     private func present(for seconds: Double) {
-
         if let screen = NSScreen.main {
             let f = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.minY + 120))
@@ -80,27 +105,12 @@ final class VolumeHUD {
     }
 }
 
-/// 16 segments, one per volume step, lit in the app's teal.
-private final class SegmentBar: NSView {
-    var lit = 0 { didSet { needsDisplay = true } }
-    private let teal = NSColor(srgbRed: 0.18, green: 0.83, blue: 0.75, alpha: 1)
-    private let sky = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1)
+/// The dial in the label colour.
+private final class DialView: NSView {
+    var level = 0.0 { didSet { needsDisplay = true } }
+    var muted = false { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
-        let n = 16, gap: CGFloat = 2.5, h: CGFloat = 6
-        let w = (bounds.width - gap * CGFloat(n - 1)) / CGFloat(n)
-        for i in 0..<n {
-            let r = NSRect(x: CGFloat(i) * (w + gap), y: (bounds.height - h) / 2, width: w, height: h)
-            let p = NSBezierPath(roundedRect: r, xRadius: 1.5, yRadius: 1.5)
-            if i < lit {
-                // The fade runs across the lit segments, so the current level is always solid.
-                let t = Double(i) / Double(n - 1)
-                let f = lit > 1 ? Double(i) / Double(lit - 1) : 1
-                teal.blended(withFraction: t, of: sky)!.withAlphaComponent(0.15 + 0.85 * f).setFill()
-            } else {
-                NSColor.labelColor.withAlphaComponent(0.09).setFill()
-            }
-            p.fill()
-        }
+        Dial.draw(in: bounds, level: level, muted: muted, color: .labelColor)
     }
 }

@@ -31,6 +31,7 @@ final class KeyInterceptor {
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     private var activity: NSObjectProtocol?
+    private var wakeObservers: [NSObjectProtocol] = []
     private var lastTimeout: TimeInterval = -.infinity  // tap thread only
     private lazy var output = DefaultOutputWatcher { [weak self] in self?.applyState() }
 
@@ -61,6 +62,7 @@ final class KeyInterceptor {
         t.qualityOfService = .userInteractive
         t.start()
         Trace.log("tap created")
+        observeWake()
         applyState()
         return true
     }
@@ -75,10 +77,16 @@ final class KeyInterceptor {
     }
 
     /// Arms the tap only while it's wanted, and holds the App Nap exemption only then.
+    /// Idempotent: the tap is only switched when its actual state differs, so the
+    /// notice macOS sends when we disable it can't start a loop, and a tap macOS
+    /// disabled on its own (sleep, screen lock) is turned back on.
     private func applyState() {
         dispatchPrecondition(condition: .onQueue(.main))
         let armed = tap != nil && !isPaused && output.isScarlett
-        if let tap { CGEvent.tapEnable(tap: tap, enable: armed) }
+        if let tap, CGEvent.tapIsEnabled(tap: tap) != armed {
+            CGEvent.tapEnable(tap: tap, enable: armed)
+            if Trace.enabled { Trace.log("tap armed=\(armed)") }
+        }
         if armed, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
@@ -87,15 +95,19 @@ final class KeyInterceptor {
             ProcessInfo.processInfo.endActivity(a)
             activity = nil
         }
-        if Trace.enabled { Trace.log("tap armed=\(armed)") }
     }
 
     // Runs on the tap thread. Must return quickly.
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
 
-        // Sent when we disable the tap ourselves (applyState); nothing to do.
-        if type == .tapDisabledByUserInput { return pass }
+        // Sent both when we disable the tap and when macOS does (sleep, screen lock).
+        // applyState() re-arms only if we still want it on.
+        if type == .tapDisabledByUserInput {
+            Trace.log("tap disabled by user input")
+            DispatchQueue.main.async { [weak self] in self?.applyState() }
+            return pass
+        }
 
         if type == .tapDisabledByTimeout {
             // macOS turned the tap off for being slow. Re-arm once, because one slow
@@ -131,6 +143,19 @@ final class KeyInterceptor {
         // Swallow both key-down and key-up so macOS doesn't show its own overlay.
         if down { onKey?(key) }
         return nil
+    }
+
+    /// Re-checks the tap after wake and unlock, in case macOS disabled it without notice.
+    private func observeWake() {
+        guard wakeObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        wakeObservers = [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                         NSWorkspace.sessionDidBecomeActiveNotification].map {
+            center.addObserver(forName: $0, object: nil, queue: .main) { [weak self] n in
+                Trace.log("system event \(n.name.rawValue)")
+                self?.applyState()
+            }
+        }
     }
 
     private func pause() {

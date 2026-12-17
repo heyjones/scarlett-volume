@@ -18,7 +18,9 @@ interface over USB.
 - **Volume up/down** in 16 steps of 4 dB, like the macOS slider.
   **Shift+Option** + volume gives 64 fine steps of 1 dB.
 - **Mute** toggles the interface's hardware mute, the same as the front-panel mute.
-  Volume up also unmutes.
+  Like macOS, stepping down to the bottom mutes, and volume up unmutes.
+- A **volume slider** in the menu for any level in 1 dB steps, between the
+  key steps. Dragging to the bottom mutes.
 - A menu-bar dial that shows the current level at a glance, and an on-screen
   volume indicator.
 - The keys are only taken over while a Scarlett is your sound output. With any
@@ -39,7 +41,7 @@ The smaller 4th Gen models (Solo, 2i2, 4i4) and older generations use a
 different protocol and aren't supported. If you try an untested model, please
 open an issue and say how it went.
 
-Requires macOS 13 (Ventura) or later, on Apple Silicon or Intel.
+Requires macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
 
 ## Install
 
