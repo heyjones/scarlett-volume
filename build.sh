@@ -8,6 +8,10 @@
 #   VERSION            version string (default: 1.0.0)
 #   CODESIGN_IDENTITY  signing identity: name or SHA-1 hash (default: "-", ad-hoc)
 #   CODESIGN_KEYCHAIN  keychain holding that identity (default: the search list)
+#   NOTARY_KEY         path to an App Store Connect API key (.p8). With "release" and a
+#                      Developer ID identity, notarizes and staples the app and disk image
+#   NOTARY_KEY_ID      that key's ID
+#   NOTARY_ISSUER_ID   the issuer ID shown above the keys in App Store Connect
 #   DIAGNOSTICS=1      include the SCARLETT_STRESS stress-test mode
 set -euo pipefail
 cd "${0:A:h}"
@@ -21,6 +25,26 @@ SOURCES=(Sources/main.swift Sources/App.swift Sources/Scarlett.swift Sources/Vol
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+
+if [[ -n "${NOTARY_KEY:-}" ]]; then
+  : "${NOTARY_KEY_ID:?is required with NOTARY_KEY}" "${NOTARY_ISSUER_ID:?is required with NOTARY_KEY}"
+  [[ "$IDENTITY" != "-" ]] || { echo "Notarizing needs a Developer ID in CODESIGN_IDENTITY" >&2; exit 1; }
+fi
+
+# Sends a .zip or .dmg to Apple's notary service and waits for the verdict.
+notarize() {
+  local auth=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+  local result=build/notary-result.plist result_status
+  echo "Notarizing $1…"
+  xcrun notarytool submit "$1" "${auth[@]}" --wait --timeout 30m --output-format plist > "$result" \
+    || { cat "$result" >&2; return 1; }
+  result_status="$(plutil -extract status raw "$result")"
+  if [[ "$result_status" != Accepted ]]; then
+    echo "Notarization of $1 failed: $result_status" >&2
+    xcrun notarytool log "$(plutil -extract id raw "$result")" "${auth[@]}" >&2 || true
+    return 1
+  fi
+}
 
 SWIFT_FLAGS=()
 [[ "${DIAGNOSTICS:-}" == 1 ]] && SWIFT_FLAGS+=(-D DIAGNOSTICS)
@@ -53,16 +77,24 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
+KEYCHAIN_ARGS=()
+[[ -n "${CODESIGN_KEYCHAIN:-}" ]] && KEYCHAIN_ARGS=(--keychain "$CODESIGN_KEYCHAIN")
 if [[ "$IDENTITY" == "-" ]]; then
   codesign --force --sign - "$APP"
 else
-  KEYCHAIN_ARGS=()
-  [[ -n "${CODESIGN_KEYCHAIN:-}" ]] && KEYCHAIN_ARGS=(--keychain "$CODESIGN_KEYCHAIN")
   codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" --sign "$IDENTITY" "$APP"
 fi
 echo "Built $APP ($VERSION, $(lipo -archs "$APP/Contents/MacOS/ScarlettVolume"))"
 
 if [[ "${1:-}" == "release" ]]; then
+  # Notarize the app itself first, so that both downloads contain a stapled copy that
+  # opens without an internet connection.
+  if [[ -n "${NOTARY_KEY:-}" ]]; then
+    ditto -c -k --keepParent "$APP" build/notarize.zip
+    notarize build/notarize.zip
+    rm build/notarize.zip
+    xcrun stapler staple "$APP"
+  fi
   ditto -c -k --keepParent "$APP" build/Scarlett-Volume.zip
   # Disk image that opens to the app next to an Applications shortcut, for drag-to-install.
   STAGE=build/dmg
@@ -71,5 +103,10 @@ if [[ "${1:-}" == "release" ]]; then
   ln -s /Applications "$STAGE/Applications"
   hdiutil create -quiet -volname "Scarlett Volume" -srcfolder "$STAGE" -ov -format UDZO build/Scarlett-Volume.dmg
   rm -rf "$STAGE"
+  if [[ -n "${NOTARY_KEY:-}" ]]; then
+    codesign --force --timestamp "${KEYCHAIN_ARGS[@]}" --sign "$IDENTITY" build/Scarlett-Volume.dmg
+    notarize build/Scarlett-Volume.dmg
+    xcrun stapler staple build/Scarlett-Volume.dmg
+  fi
   echo "Packed build/Scarlett-Volume.dmg and build/Scarlett-Volume.zip"
 fi

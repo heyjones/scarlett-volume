@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Install help
     url: https://github.com/heyjones/scarlett-volume#install
-    about: The install steps cover the "Open Anyway" and Accessibility prompts.
+    about: The install steps cover first launch and the Accessibility permission.

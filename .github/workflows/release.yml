@@ -17,15 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Release builds are signed with the project's own certificate (stored as
-      # repository secrets), so macOS keeps the Accessibility permission across
-      # updates. Without the secrets (e.g. in a fork) the build is signed ad hoc.
-      # To switch to a Developer ID later, store that certificate in the same
-      # secrets and add a notarization step after the build.
+      # Release builds are signed with a Developer ID certificate and notarized by Apple,
+      # using the repository secrets described in the README. Without the secrets (e.g. in
+      # a fork) the build is signed ad hoc and not notarized.
       - name: Load signing certificate
         env:
           SIGNING_CERT_P12: ${{ secrets.SIGNING_CERT_P12 }}
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
         run: |
           if [[ -z "$SIGNING_CERT_P12" ]]; then
             echo "No signing certificate configured; building ad hoc."
@@ -38,22 +37,40 @@ jobs:
           security set-keychain-settings -lut 3600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$SIGNING_CERT_PASSWORD" -T /usr/bin/codesign
+          # Apple's intermediate certificate, which an exported .p12 usually leaves out.
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN" || true  # fails if already there
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
           # codesign also looks identities up through the search list, so add the keychain
           # to it (this runner is thrown away after the job).
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/signing.p12"
-          IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk '$2 ~ /^[0-9A-F]{40}$/ {print $2; exit}')"
-          [[ -n "$IDENTITY" ]] || { echo "Signing identity not found in the certificate"; exit 1; }
+          IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk '/"Developer ID Application: / {print $2; exit}')"
+          [[ -n "$IDENTITY" ]] || { echo "::error::SIGNING_CERT_P12 has no Developer ID Application certificate with its private key"; exit 1; }
+          [[ -n "$NOTARY_KEY_P8" ]] || { echo "::error::NOTARY_KEY_P8 is not set, so the build can't be notarized"; exit 1; }
+          printf '%s\n' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
           echo "CODESIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "CODESIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
       - name: Build
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           [[ "$GITHUB_REF_TYPE" == tag ]] || VERSION="0.0.0-dev"
           VERSION="$VERSION" ./build.sh release
-          codesign -dvv "build/Scarlett Volume.app" 2>&1 | grep -E "^(Authority|Timestamp|Signature)=" || true
+          codesign -dvv "build/Scarlett Volume.app" 2>&1 | grep -E "^(Authority|TeamIdentifier|Timestamp|Signature)=" || true
+
+      - name: Check that macOS accepts the build
+        if: env.NOTARY_KEY != ''
+        run: |
+          codesign --verify --strict --verbose=2 "build/Scarlett Volume.app"
+          xcrun stapler validate "build/Scarlett Volume.app"
+          xcrun stapler validate build/Scarlett-Volume.dmg
+          spctl --assess --type execute --verbose=2 "build/Scarlett Volume.app"
+          spctl --assess --type open --context context:primary-signature --verbose=2 build/Scarlett-Volume.dmg
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -68,12 +85,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ -n "${NOTARY_KEY:-}" ]]; then
+            FIRST_LAUNCH="The app is signed and notarized by Apple."
+          else
+            FIRST_LAUNCH="This build isn't notarized by Apple, so the first launch needs one extra step: open it, click **Done** on the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**."
+          fi
           cat > notes.md <<EOF
           **Download [Scarlett-Volume.dmg](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Scarlett-Volume.dmg)**, open it, and drag **Scarlett Volume** to **Applications**.
 
-          The app isn't notarized by Apple, so the first launch needs one extra step: open it, click **Done** on the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Full steps: [Install](https://github.com/${GITHUB_REPOSITORY}#install).
+          $FIRST_LAUNCH Full steps: [Install](https://github.com/${GITHUB_REPOSITORY}#install).
 
-          **Updating?** Quit Scarlett Volume, then replace the app in Applications. Your Accessibility permission carries over, except when updating from a release signed with a different certificate, in which case switch **Scarlett Volume** on again under **Privacy & Security → Accessibility**.
+          **Updating?** Quit Scarlett Volume, then replace the app in Applications. Your Accessibility permission carries over, except when updating from v1.0.0, which was signed with a different certificate. In that case, open **System Settings → Privacy & Security → Accessibility**, remove **Scarlett Volume** with **−**, and add it again.
           EOF
           gh release create "$GITHUB_REF_NAME" build/Scarlett-Volume.dmg build/Scarlett-Volume.zip \
             --title "Scarlett Volume $GITHUB_REF_NAME" --notes-file notes.md
