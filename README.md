@@ -78,12 +78,8 @@ If you try an 18i16 or 16i16, please
 1. Download **Scarlett-Volume.dmg** from the
    [latest release](../../releases/latest).
 2. Open it and drag **Scarlett Volume** into **Applications**.
-3. Open Scarlett Volume from Applications. Because it isn't notarized by Apple,
-   macOS blocks it the first time:
-   1. Click **Done** on the warning.
-   2. Open **System Settings → Privacy & Security**, scroll down, and click
-      **Open Anyway** next to "Scarlett Volume". Confirm with your password or
-      Touch ID.
+3. Open Scarlett Volume from Applications, and click **Open** if macOS asks
+   whether you're sure. The app is signed and notarized by Apple.
 4. Allow **Accessibility** access when asked: open **System Settings → Privacy &
    Security → Accessibility** and switch on **Scarlett Volume**. If it isn't in
    the list, click **+** and choose it from Applications. The app needs this to
@@ -109,9 +105,10 @@ To update:
 2. Download the new **Scarlett-Volume.dmg** and drag the app into Applications,
    replacing the old one.
 3. Open it. Your Accessibility permission carries over, because every release
-   is signed with the same certificate.
+   is signed with the same certificate. The exception is updating from 1.0.0,
+   which used a different one: you need to allow Accessibility again, once.
 
-If the volume keys ever stop working after an update, open **Privacy & Security
+If the volume keys don't work or ever stop working after an update, open **Privacy & Security
 → Accessibility**, remove **Scarlett Volume** with **−**, and add it again.
 
 ## Good to know
@@ -163,6 +160,7 @@ open "build/Scarlett Volume.app"
 | `VERSION=1.2.0`             | Sets the app's version (default `1.0.0`)                      |
 | `CODESIGN_IDENTITY="…"`     | Signs with your certificate (name or SHA-1) instead of ad hoc |
 | `CODESIGN_KEYCHAIN=…`       | Keychain holding that certificate, if not in the search list  |
+| `NOTARY_PROFILE=…`          | Notarizes a `release` build, using this `notarytool` profile  |
 | `DIAGNOSTICS=1`             | Includes the stress-test mode (see [Diagnostics](#diagnostics)) |
 
 With the default ad-hoc signing, macOS treats every rebuild as a new app, so
@@ -187,12 +185,23 @@ The [release workflow](.github/workflows/release.yml) builds the app with that
 version and attaches the `.dmg` and `.zip` to a new GitHub release. Installed
 copies then find it through their update check.
 
-Releases are signed with the project's own certificate, stored in the
-repository secrets `SIGNING_CERT_P12` (the certificate and key, base64-encoded)
-and `SIGNING_CERT_PASSWORD`. Keeping the same certificate is what lets
-Accessibility permission carry over between versions. It isn't an Apple
-Developer ID, so the first launch still needs **Open Anyway**. Without those
-secrets (in a fork, for example) releases are signed ad hoc.
+Releases are signed with a Developer ID Application certificate and notarized
+by Apple, using these repository secrets:
+
+| Secret                  | Value                                                       |
+|-------------------------|-------------------------------------------------------------|
+| `SIGNING_CERT_P12`      | The certificate and its private key (`.p12`), base64-encoded |
+| `SIGNING_CERT_PASSWORD` | The password of that `.p12` file                            |
+| `NOTARY_APPLE_ID`       | The Apple Account email of a member of the developer team   |
+| `NOTARY_PASSWORD`       | An [app-specific password](https://support.apple.com/102654) for that account |
+
+Staying on the same developer team is what lets Accessibility permission carry
+over between versions. Without the certificate secrets (in a fork, for example)
+releases are signed ad hoc, and the first launch needs **Open Anyway** in
+**System Settings → Privacy & Security**.
+
+To check signing and notarization without publishing, run the workflow by hand
+from the Actions tab and download the result from the run's artifacts.
 
 ## How it works
 

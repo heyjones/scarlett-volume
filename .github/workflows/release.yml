@@ -17,15 +17,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Release builds are signed with the project's own certificate (stored as
-      # repository secrets), so macOS keeps the Accessibility permission across
-      # updates. Without the secrets (e.g. in a fork) the build is signed ad hoc.
-      # To switch to a Developer ID later, store that certificate in the same
-      # secrets and add a notarization step after the build.
+      # Release builds are signed with the certificate stored in the repository
+      # secrets, so macOS keeps the Accessibility permission across updates. A
+      # Developer ID Application certificate is also notarized by Apple, so the app
+      # opens without a warning. Without the secrets (e.g. in a fork) the build is
+      # signed ad hoc.
       - name: Load signing certificate
         env:
           SIGNING_CERT_P12: ${{ secrets.SIGNING_CERT_P12 }}
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
         run: |
           if [[ -z "$SIGNING_CERT_P12" ]]; then
             echo "No signing certificate configured; building ad hoc."
@@ -43,10 +45,27 @@ jobs:
           # to it (this runner is thrown away after the job).
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/signing.p12"
-          IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk '$2 ~ /^[0-9A-F]{40}$/ {print $2; exit}')"
+          # Prefer a Developer ID if the file holds several identities.
+          IDENTITIES="$(security find-identity -p codesigning "$KEYCHAIN" | awk '$2 ~ /^[0-9A-F]{40}$/')"
+          DEVELOPER_ID="$(grep -m1 '"Developer ID Application: ' <<< "$IDENTITIES" || true)"
+          IDENTITY="$(awk '{print $2; exit}' <<< "${DEVELOPER_ID:-$IDENTITIES}")"
           [[ -n "$IDENTITY" ]] || { echo "Signing identity not found in the certificate"; exit 1; }
           echo "CODESIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "CODESIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+          if [[ -z "$DEVELOPER_ID" ]]; then
+            echo "::warning::The certificate isn't a Developer ID Application certificate, so this build won't be notarized."
+            exit 0
+          fi
+          if [[ -z "$NOTARY_APPLE_ID" || -z "$NOTARY_PASSWORD" ]]; then
+            echo "::error::Set the NOTARY_APPLE_ID and NOTARY_PASSWORD secrets to notarize this build."
+            exit 1
+          fi
+          # The team ID is the last parenthesized part of the certificate's name.
+          TEAM_ID="$(sed -E 's/.*\(([A-Z0-9]{10})\)".*/\1/' <<< "$DEVELOPER_ID")"
+          xcrun notarytool store-credentials scarlett-volume --keychain "$KEYCHAIN" \
+            --apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id "$TEAM_ID"
+          echo "NOTARY_PROFILE=scarlett-volume" >> "$GITHUB_ENV"
 
       - name: Build
         run: |
@@ -68,12 +87,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+            FIRST_LAUNCH="The app is signed and notarized by Apple, so it opens normally."
+          else
+            FIRST_LAUNCH="The app isn't notarized by Apple, so the first launch needs one extra step: open it, click **Done** on the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**."
+          fi
           cat > notes.md <<EOF
           **Download [Scarlett-Volume.dmg](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Scarlett-Volume.dmg)**, open it, and drag **Scarlett Volume** to **Applications**.
 
-          The app isn't notarized by Apple, so the first launch needs one extra step: open it, click **Done** on the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Full steps: [Install](https://github.com/${GITHUB_REPOSITORY}#install).
+          ${FIRST_LAUNCH} Full steps: [Install](https://github.com/${GITHUB_REPOSITORY}#install).
 
-          **Updating?** Quit Scarlett Volume, then replace the app in Applications. Your Accessibility permission carries over, except when updating from a release signed with a different certificate, in which case switch **Scarlett Volume** on again under **Privacy & Security → Accessibility**.
+          **Updating?** Quit Scarlett Volume, then replace the app in Applications. Your Accessibility permission carries over, except when updating from v1.0.0, which was signed with a different certificate. In that case, open **Privacy & Security → Accessibility**, remove **Scarlett Volume** with **−**, and add it again.
           EOF
           gh release create "$GITHUB_REF_NAME" build/Scarlett-Volume.dmg build/Scarlett-Volume.zip \
             --title "Scarlett Volume $GITHUB_REF_NAME" --notes-file notes.md
