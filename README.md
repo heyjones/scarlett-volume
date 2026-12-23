@@ -13,7 +13,8 @@ because macOS has no way to change its level. Scarlett Volume is a small
 menu-bar app that catches the keys and sends the new level to the interface
 over USB.
 
-[**Download the latest version**](../../releases/latest) · macOS 14 or later ·
+[**Download the latest version**](../../releases/latest) ·
+[**Website**](https://heyjones.com/scarlett-volume/) · macOS 14 or later ·
 Apple Silicon and Intel · Free and open source
 
 <p align="center">
