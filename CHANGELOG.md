@@ -1,0 +1,34 @@
+# Changelog
+
+What changed in each version of Scarlett Volume, newest first. Versions follow
+[Semantic Versioning](https://semver.org).
+
+## Unreleased
+
+### Changed
+
+- The app and its disk image are now signed with an Apple Developer ID and
+  notarized by Apple, so macOS no longer blocks the first launch and **Open
+  Anyway** isn't needed.
+
+### Updating from 1.0.0
+
+- The signing certificate changed, so you need to allow Accessibility again,
+  once: open **System Settings → Privacy & Security → Accessibility**, remove
+  **Scarlett Volume** with **−**, and add it again.
+
+## [1.0.0] - 2026-12-17
+
+First release.
+
+### Added
+
+- Mac volume and mute keys control the hardware output level of a Focusrite
+  Scarlett 4th Gen interface. Tested on the 18i20; the 18i16 and 16i16 should
+  work too.
+- Fine 1 dB steps with **Shift+Option**.
+- An on-screen dial, a matching menu-bar dial, and a volume slider in the menu.
+- A daily check for new versions, and **Open at Login**.
+- A universal app for Apple Silicon and Intel Macs, on macOS 14 or later.
+
+[1.0.0]: https://github.com/heyjones/scarlett-volume/releases/tag/v1.0.0

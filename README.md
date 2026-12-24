@@ -99,6 +99,8 @@ at any time, or turn off **Check for Updates Automatically**.
 The check only asks GitHub which version is the latest. It sends nothing about
 you or your Mac, and it never downloads or installs anything by itself.
 
+See the [changelog](CHANGELOG.md) for what's new in each version.
+
 To update:
 
 1. Quit Scarlett Volume from its menu.
