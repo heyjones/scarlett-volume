@@ -114,6 +114,6 @@ private final class DialView: NSView {
     var number: Int? { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
-        Dial.draw(in: bounds, level: level, muted: muted, number: number, color: .labelColor)
+        Dial.draw(in: bounds, level: level, muted: muted, mutedStyle: .faded, number: number, color: .labelColor)
     }
 }

@@ -40,7 +40,8 @@ Apple Silicon and Intel · Free and open source
 - **On-screen indicator:** a dial drawn like the Scarlett's Output knob. Its
   light fades as it reaches the current level, just like the ring on the
   interface. It also shows which model is connected, and a **1** or **2** inside
-  the knob when you're changing that headphone output.
+  the knob when you're changing that headphone output. When an output is muted,
+  its arc disappears and the knob fades.
 - **Menu-bar dial:** the same dial in the menu bar, so you can see the main
   output's level at a glance.
 
