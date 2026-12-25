@@ -3,7 +3,7 @@
 What changed in each version of Scarlett Volume, newest first. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## 1.1.0 - Unreleased
+## [1.1.0] - 2026-12-24
 
 ### Added
 
@@ -14,18 +14,18 @@ What changed in each version of Scarlett Volume, newest first. Versions follow
 
 These have been tested on the 18i20 only.
 
+### Changed
+
+- The on-screen dial shows a **1** or **2** when you change that headphone
+  output, and fades when an output is muted.
+- The app and its disk image are now signed with an Apple Developer ID and
+  notarized by Apple, so macOS no longer blocks the first launch and **Open
+  Anyway** isn't needed.
+
 ### Fixed
 
 - Changes that follow each other very quickly are now spaced out, because the
   interface could lose one of them.
-
-## 1.0.1 - Unreleased
-
-### Changed
-
-- The app and its disk image are now signed with an Apple Developer ID and
-  notarized by Apple, so macOS no longer blocks the first launch and **Open
-  Anyway** isn't needed.
 
 ### Updating from 1.0.0
 
@@ -47,4 +47,5 @@ First release.
 - A daily check for new versions, and **Open at Login**.
 - A universal app for Apple Silicon and Intel Macs, on macOS 14 or later.
 
+[1.1.0]: https://github.com/heyjones/scarlett-volume/releases/tag/v1.1.0
 [1.0.0]: https://github.com/heyjones/scarlett-volume/releases/tag/v1.0.0

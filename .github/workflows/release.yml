@@ -37,7 +37,8 @@ jobs:
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
           echo "$SIGNING_CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          # Stay unlocked for as long as a job can run (6 hours), as notarization can be slow.
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$SIGNING_CERT_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
@@ -96,6 +97,8 @@ jobs:
           **Download [Scarlett-Volume.dmg](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Scarlett-Volume.dmg)**, open it, and drag **Scarlett Volume** to **Applications**.
 
           ${FIRST_LAUNCH} Full steps: [Install](https://github.com/${GITHUB_REPOSITORY}#install).
+
+          **What's new:** see the [changelog](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.md).
 
           **Updating?** Quit Scarlett Volume, then replace the app in Applications. Your Accessibility permission carries over, except when updating from v1.0.0, which was signed with a different certificate. In that case, open **Privacy & Security → Accessibility**, remove **Scarlett Volume** with **−**, and add it again.
           EOF

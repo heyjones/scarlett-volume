@@ -226,6 +226,12 @@ over between versions. Without the certificate secrets (in a fork, for example)
 releases are signed ad hoc, and the first launch needs **Open Anyway** in
 **System Settings → Privacy & Security**.
 
+The certificate expires on January 22, 2028. Before then, create a new one on
+the same team and replace both `SIGNING_CERT_*` secrets. Changing the Apple
+Account's password revokes its app-specific passwords, so `NOTARY_PASSWORD`
+then needs replacing too. Apple usually notarizes within minutes, but a team's
+first submissions can take hours.
+
 To check signing and notarization without publishing, run the workflow by hand
 from the Actions tab and download the result from the run's artifacts.
 
