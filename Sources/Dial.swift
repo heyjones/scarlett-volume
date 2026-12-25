@@ -17,8 +17,10 @@ enum Dial {
         return (r * arcRadiusRatio * cos(a), r * arcRadiusRatio * sin(a))
     }
 
-    /// - Parameter level: 0...1, or nil when unknown.
-    static func draw(in rect: NSRect, level: Double?, muted: Bool, color: NSColor) {
+    /// - Parameters:
+    ///   - level: 0...1, or nil when unknown.
+    ///   - number: shown inside the knob, to say which output the dial is for.
+    static func draw(in rect: NSRect, level: Double?, muted: Bool, number: Int? = nil, color: NSColor) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let c = CGPoint(x: rect.midX, y: rect.midY)
         let r = min(rect.width, rect.height) / 2
@@ -57,20 +59,45 @@ enum Dial {
         }
         ctx.restoreGState()
 
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)  // keeps the slash's clear edge to the knob
         // Knob ring, like the Scarlett's Output knob (no pointer: the arc shows the level).
         let k = r * 0.42
         let knob = NSBezierPath(ovalIn: NSRect(x: c.x - k, y: c.y - k, width: k * 2, height: k * 2))
         knob.lineWidth = line
         color.setStroke()
         knob.stroke()
+        if let number {
+            // Centred on the digits' own height, not the line's.
+            let base = NSFont.systemFont(ofSize: k * 1.15, weight: .bold)
+            let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 0) } ?? base
+            let text = NSAttributedString(string: "\(number)", attributes: [.font: font, .foregroundColor: color])
+            text.draw(at: NSPoint(x: c.x - text.size().width / 2, y: c.y - font.capHeight / 2 + font.descender))
+        }
         if muted {
             let slash = NSBezierPath()
-            slash.move(to: NSPoint(x: c.x - k * 0.7, y: c.y - k * 0.7))
-            slash.line(to: NSPoint(x: c.x + k * 0.7, y: c.y + k * 0.7))
-            slash.lineWidth = line
             slash.lineCapStyle = .round
+            if number == nil {
+                slash.move(to: NSPoint(x: c.x - k * 0.7, y: c.y - k * 0.7))
+                slash.line(to: NSPoint(x: c.x + k * 0.7, y: c.y + k * 0.7))
+                slash.lineWidth = line
+            } else {
+                // Around a number, the slash cuts through the knob on both sides, with a
+                // clear edge, and leaves the number whole.
+                for side in [-1.0, 1.0] as [CGFloat] {
+                    slash.move(to: NSPoint(x: c.x + side * k * 0.66, y: c.y + side * k * 0.66))
+                    slash.line(to: NSPoint(x: c.x + side * k * 1.08, y: c.y + side * k * 1.08))
+                }
+                slash.lineWidth = line * 1.7
+                ctx.saveGState()
+                ctx.setBlendMode(.clear)
+                slash.stroke()
+                ctx.restoreGState()
+                slash.lineWidth = line * 0.75
+            }
+            color.setStroke()
             slash.stroke()
         }
+        ctx.endTransparencyLayer()
     }
 }
 

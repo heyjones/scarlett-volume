@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         update(output, with: result)
         switch result {
         case .success(let s):
-            hud.show(level: s.level, muted: s.muted, caption: output.headphonesName ?? s.model)
+            hud.show(level: s.level, muted: s.muted, number: output.headphonesNumber, caption: s.model)
         case .failure(let e):
             hud.showMessage(e.localizedDescription)
         }

@@ -51,11 +51,13 @@ final class VolumeHUD {
 
     /// - Parameters:
     ///   - level: 0...1.
-    ///   - text: shown subtly under the dial: the model or the output, e.g. "18i20".
-    func show(level: Double, muted: Bool, caption text: String?) {
+    ///   - number: the headphone output's number, shown inside the knob. Nil for the main output.
+    ///   - text: shown subtly under the dial, e.g. the model: "18i20".
+    func show(level: Double, muted: Bool, number: Int? = nil, caption text: String?) {
         layout(message: false)
         dial.level = level
         dial.muted = muted
+        dial.number = number
         caption.stringValue = text ?? ""
         present(for: 1.2)
     }
@@ -109,8 +111,9 @@ final class VolumeHUD {
 private final class DialView: NSView {
     var level = 0.0 { didSet { needsDisplay = true } }
     var muted = false { didSet { needsDisplay = true } }
+    var number: Int? { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
-        Dial.draw(in: bounds, level: level, muted: muted, color: .labelColor)
+        Dial.draw(in: bounds, level: level, muted: muted, number: number, color: .labelColor)
     }
 }

@@ -11,8 +11,10 @@ final class Scarlett {
     enum Output: Int, CaseIterable {
         case main, headphones1, headphones2
 
+        /// The headphone output's number, or nil for the main output.
+        var headphonesNumber: Int? { self == .main ? nil : rawValue }
         /// The headphone output's name, or nil for the main output.
-        var headphonesName: String? { self == .main ? nil : "Headphones \(rawValue)" }
+        var headphonesName: String? { headphonesNumber.map { "Headphones \($0)" } }
     }
 
     struct State {
