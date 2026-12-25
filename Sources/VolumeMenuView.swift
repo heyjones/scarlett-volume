@@ -2,20 +2,21 @@
 
 import AppKit
 
-/// The menu's volume control: "Scarlett" with the current level, and a slider
-/// for setting any level in 1 dB steps, like the slider in the macOS Sound menu.
+/// The menu's volume control for one output: its name with the current level, and a
+/// slider for setting any level in 1 dB steps, like the slider in the macOS Sound menu.
 final class VolumeMenuView: NSView {
     /// Called continuously while dragging, with a position in 0...Scarlett.positions.
     var onChange: ((Int) -> Void)?
 
-    private let title = NSTextField(labelWithString: "Scarlett")
+    private let title: NSTextField
     private let value = NSTextField(labelWithString: "…")
     private var lastSent: Int?
     private var dragging = false
     private let slider = NSSlider(value: 0, minValue: 0, maxValue: Double(Scarlett.positions),
                                   target: nil, action: nil)
 
-    init() {
+    init(output: Scarlett.Output) {
+        title = NSTextField(labelWithString: output.headphonesName ?? "Scarlett")
         super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 56))
         title.font = .menuFont(ofSize: 0)
         title.textColor = .secondaryLabelColor
@@ -36,7 +37,7 @@ final class VolumeMenuView: NSView {
 
     /// Shows the device's state. Leaves the slider alone while the user is dragging it.
     func update(_ s: Scarlett.State) {
-        title.stringValue = ["Scarlett", s.model].compactMap { $0 }.joined(separator: " ")
+        title.stringValue = s.output.headphonesName ?? ["Scarlett", s.model].compactMap { $0 }.joined(separator: " ")
         value.stringValue = s.muted ? "Muted" : "\(s.volume) dB"
         if !dragging {
             slider.integerValue = s.muted ? 0 : s.position

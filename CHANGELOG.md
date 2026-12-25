@@ -3,7 +3,23 @@
 What changed in each version of Scarlett Volume, newest first. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.1.0 - Unreleased
+
+### Added
+
+- **Headphone volume:** hold **Control** for Headphones 1 or **Command** for
+  Headphones 2 with the volume and mute keys. The menu has a slider for each.
+- **Dim:** turn the interface's own Dim on or off with **Control+Command+Mute**,
+  or from the menu.
+
+These have been tested on the 18i20 only.
+
+### Fixed
+
+- Changes that follow each other very quickly are now spaced out, because the
+  interface could lose one of them.
+
+## 1.0.1 - Unreleased
 
 ### Changed
 

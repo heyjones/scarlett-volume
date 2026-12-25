@@ -11,7 +11,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updateItem: NSMenuItem!
     private var autoUpdateItem: NSMenuItem!
     private var statusItem: NSStatusItem!
-    private let volumeView = VolumeMenuView()
+    /// One slider per output. The headphones' stay hidden until a Scarlett that has them is found.
+    private let volumeItems = Scarlett.Output.allCases.map { output in
+        (output: output, view: VolumeMenuView(output: output), item: NSMenuItem())
+    }
+    private var dimItem: NSMenuItem!
     private var pausedItem: NSMenuItem!
     private var permissionItem: NSMenuItem!
     private var loginItem: NSMenuItem!
@@ -21,14 +25,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = MenuBarIcon.image(level: nil)
 
         let menu = NSMenu()
-        let volumeItem = NSMenuItem()
-        volumeItem.view = volumeView
-        menu.addItem(volumeItem)
-        menu.addItem(.separator())
-        volumeView.onChange = { [weak self] position in
-            guard let self else { return }
-            self.scarlett.setPosition(position) { [weak self] in self?.update(with: $0) }
+        for (output, view, item) in volumeItems {
+            item.view = view
+            item.isHidden = output != .main
+            menu.addItem(item)
+            view.onChange = { [weak self] position in
+                self?.scarlett.setPosition(position, of: output) { [weak self] in self?.update(output, with: $0) }
+            }
         }
+        dimItem = NSMenuItem(title: "Dim", action: #selector(toggleDim), keyEquivalent: "")
+        dimItem.isHidden = true
+        menu.addItem(dimItem)
+        menu.addItem(.separator())
         pausedItem = NSMenuItem(title: "Volume Keys Paused: Resume", action: #selector(resumeKeys), keyEquivalent: "")
         pausedItem.isHidden = true
         menu.addItem(pausedItem)
@@ -56,9 +64,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keys.onKey = { [weak self] key in
             guard let self else { return }
             switch key {
-            case .up(let fine): self.scarlett.step(up: true, fine: fine, completion: self.show)
-            case .down(let fine): self.scarlett.step(up: false, fine: fine, completion: self.show)
-            case .mute: self.scarlett.toggleMute(completion: self.show)
+            case .up(let output, let fine):
+                self.scarlett.step(output, up: true, fine: fine) { self.show(output, $0) }
+            case .down(let output, let fine):
+                self.scarlett.step(output, up: false, fine: fine) { self.show(output, $0) }
+            case .mute(let output):
+                self.scarlett.toggleMute(output) { self.show(output, $0) }
+            case .dim: self.toggleDim()
             }
         }
         keys.onPaused = { [weak self] in
@@ -106,27 +118,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func resumeKeys() { startKeys(prompt: false) }
 
-    private func show(_ result: Result<Scarlett.State, Error>) {
-        update(with: result)
+    private func show(_ output: Scarlett.Output, _ result: Result<Scarlett.State, Error>) {
+        update(output, with: result)
         switch result {
         case .success(let s):
-            hud.show(level: s.level, muted: s.muted, model: s.model)
+            hud.show(level: s.level, muted: s.muted, caption: output.headphonesName ?? s.model)
         case .failure(let e):
             hud.showMessage(e.localizedDescription)
         }
     }
 
+    /// From the menu, or from the keys (on their own queue).
+    @objc private func toggleDim() {
+        scarlett.toggleDim { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let (dimmed, main)):
+                self.dimItem.state = dimmed ? .on : .off
+                self.update(.main, with: .success(main))
+                self.hud.show(level: main.level, muted: main.muted, caption: dimmed ? "Dim on" : "Dim off")
+            case .failure(let e):
+                self.hud.showMessage(e.localizedDescription)
+            }
+        }
+    }
+
     // MARK: - Menu
 
-    private func refreshState() { scarlett.readState { [weak self] in self?.update(with: $0) } }
+    private func refreshState() {
+        scarlett.readAll { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let snapshot):
+                for (output, _, item) in self.volumeItems {
+                    let state = snapshot.outputs.first { $0.output == output }
+                    item.isHidden = state == nil
+                    if let state { self.update(output, with: .success(state)) }
+                }
+                self.dimItem.isHidden = snapshot.dimmed == nil
+                self.dimItem.state = snapshot.dimmed == true ? .on : .off
+            case .failure(let e):
+                for (output, _, _) in self.volumeItems { self.update(output, with: .failure(e)) }
+            }
+        }
+    }
 
-    private func update(with result: Result<Scarlett.State, Error>) {
+    private func update(_ output: Scarlett.Output, with result: Result<Scarlett.State, Error>) {
+        guard let view = volumeItems.first(where: { $0.output == output })?.view else { return }
         switch result {
         case .success(let s):
-            statusItem.button?.image = MenuBarIcon.image(level: s.level, muted: s.muted)
-            volumeView.update(s)
+            // The menu-bar dial always shows the main output.
+            if output == .main { statusItem.button?.image = MenuBarIcon.image(level: s.level, muted: s.muted) }
+            view.update(s)
         case .failure(let e):
-            volumeView.showUnavailable(e.localizedDescription)
+            view.showUnavailable(e.localizedDescription)
         }
     }
 

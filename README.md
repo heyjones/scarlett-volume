@@ -33,16 +33,22 @@ Apple Silicon and Intel · Free and open source
 - **Mute:** the mute key turns the Scarlett's own mute on and off, the same as
   the **Mute** button on the front panel. Stepping down to the bottom also
   mutes, and pressing volume up unmutes, as on any Mac.
+- **Headphones:** hold **Control** for Headphones 1 or **Command** for
+  Headphones 2 while you press the volume or mute keys (see [Keys](#keys)).
+- **Dim:** **Control+Command+Mute** turns the Scarlett's own Dim on and off, to
+  lower the monitors for a moment. It's in the menu too.
 - **On-screen indicator:** a dial drawn like the Scarlett's Output knob. Its
   light fades as it reaches the current level, just like the ring on the
-  interface. It also shows which model is connected.
-- **Menu-bar dial:** the same dial in the menu bar, so you can see the level at
-  a glance.
+  interface. It also shows which model is connected, or which headphones you're
+  changing.
+- **Menu-bar dial:** the same dial in the menu bar, so you can see the main
+  output's level at a glance.
 
   <img src="docs/menubar.png" alt="The menu-bar dial at off, 25%, 50%, 100% and muted" width="348">
 
-- **Volume slider:** click the dial in the menu bar for a slider that sets any
-  level in 1 dB steps, between the key steps.
+- **Volume sliders:** click the dial in the menu bar for sliders that set the
+  main output and each headphone output to any level in 1 dB steps, between the
+  key steps.
 - **Front panel still works:** the app and the Output knob set the same level,
   so use whichever is closer.
 - **Only takes over when needed:** the keys control the Scarlett only while it's
@@ -53,6 +59,17 @@ Apple Silicon and Intel · Free and open source
 - **Open at Login,** from the menu.
 
 You don't need Focusrite Control 2 for any of this.
+
+### Keys
+
+| Hold                | Volume up / down | Mute key             |
+|---------------------|------------------|----------------------|
+| Nothing             | Main output      | Mute the main output |
+| **Control**         | Headphones 1     | Mute Headphones 1    |
+| **Command**         | Headphones 2     | Mute Headphones 2    |
+| **Control+Command** | –                | Dim on or off        |
+
+Add **Shift+Option** to any of the volume keys for 1 dB steps.
 
 ## Compatibility
 
@@ -67,6 +84,9 @@ Other Scarlett models aren't supported:
 - The **Solo, 2i2 and 4i4 4th Gen** use a different control protocol.
 - **Earlier generations** (1st to 3rd Gen) use a different protocol too, and
   many of their monitor knobs are analogue, so software can't change them.
+
+The headphone and Dim controls have only been tested on the 18i20. On the other
+two they appear if the interface reports those settings.
 
 If you try an 18i16 or 16i16, please
 [send a model report](../../issues/new?template=model-report.yml) and say how it went.
@@ -123,8 +143,11 @@ If the volume keys don't work or ever stop working after an update, open **Priva
   again.
 - **The Sound menu slider:** the slider in macOS's own Sound menu and Control
   Center still can't change the Scarlett. Use the keys or this app's slider.
+- **Muted headphones:** the front panel has no mute button for the headphones, so
+  if you mute them with the keys, unmute them with the keys or the menu slider.
+  Turning them all the way down doesn't mute them.
 - **Very quiet levels:** the keys and slider cover the top 64 dB. If you've
-  turned the front-panel knob below that, the next volume-up press jumps to
+  turned a front-panel knob below that, the next volume-up press jumps to
   -60 dB.
 - **If your Mac is struggling:** the app gets out of the way. If macOS reports
   it slow to handle key presses twice in a minute (for example when memory runs
@@ -214,11 +237,12 @@ Scarlett Volume speaks the same protocol through IOKit:
 
 1. It runs the protocol's start-up handshake.
 2. It reads the map of settings the interface publishes about itself, to find
-   the master volume and mute. Nothing is hard-coded, so this keeps working
+   the volume, mute and Dim settings. Nothing is hard-coded, so this keeps working
    after firmware updates.
 3. For each key press or slider move, it reads the current level (the knob may
    have moved), writes the new one, and tells the interface to apply it. A
-   change takes about 15 ms.
+   change takes about 15 ms. Changes are kept 50 ms apart, because the
+   interface can lose one that comes within about 20 ms of another.
 
 The volume keys are caught with a macOS event tap. Event taps sit in the path
 of all keyboard and mouse input, so a slow one can freeze the whole Mac. This

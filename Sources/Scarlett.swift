@@ -7,16 +7,33 @@ import Foundation
 /// demand and released after a few idle seconds, so Focusrite Control 2 can
 /// still be used in between.
 final class Scarlett {
+    /// An output whose level can be set.
+    enum Output: Int, CaseIterable {
+        case main, headphones1, headphones2
+
+        /// The headphone output's name, or nil for the main output.
+        var headphonesName: String? { self == .main ? nil : "Headphones \(rawValue)" }
+    }
+
     struct State {
+        var output: Output
         var volume: Int
         var muted: Bool
         /// Position on a 0...64 scale (64 = 0 dB, 0 = off), like the macOS slider.
         var position: Int
         /// The connected model, e.g. "18i20".
-        var model: String? = nil
+        var model: String?
 
         /// The position as 0...1, for drawing.
         var level: Double { Double(position) / Double(Scarlett.positions) }
+    }
+
+    /// Everything the menu shows.
+    struct Snapshot {
+        /// One state for each output the connected model has.
+        var outputs: [State]
+        /// Whether Dim is on, or nil if the model has no Dim setting.
+        var dimmed: Bool?
     }
 
     /// macOS-style scale: 16 coarse steps (4 dB) or 64 fine steps (1 dB) covering
@@ -25,7 +42,10 @@ final class Scarlett {
     static let coarseSteps = 16
 
     private struct Member { let offset: UInt32; let size: UInt32; let notify: UInt32 }
-    private struct Map { let volume: Member; let mute: Member; let minVolume: Int; let maxVolume: Int }
+    /// An output's settings. The main output has one volume and one mute; a headphone
+    /// output has one of each for left and right, which are always written together.
+    private struct Channel { let volumes: [Member]; let mutes: [Member]; let minVolume: Int; let maxVolume: Int }
+    private struct Map { let channels: [Output: Channel]; let dim: Member? }
     private typealias Model = (pid: UInt16, name: String)
 
     /// Supported models by USB product ID, in the order they're looked for.
@@ -37,14 +57,20 @@ final class Scarlett {
     private var connected: Model?
     private var idleClose: DispatchWorkItem?
 
-    // Latest-wins slot for setPosition, so a dragged slider never builds a backlog.
+    /// The least time between two changes. The interface can put an old value back when
+    /// changes come within about 20 ms of each other (measured on an 18i20).
+    private static let changeInterval = 0.05
+    private var lastChange: TimeInterval = -.infinity
+
+    // Latest-wins slot per output for setPosition, so a dragged slider never builds a backlog.
     private let targetLock = NSLock()
-    private var target: Int?
+    private var targets: [Output: Int] = [:]
 
     /// One volume-key press. Coarse steps snap to the 16-step grid, as macOS does.
-    func step(up: Bool, fine: Bool, completion: @escaping (Result<State, Error>) -> Void) {
+    func step(_ output: Output, up: Bool, fine: Bool, completion: @escaping (Result<State, Error>) -> Void) {
         run(completion) { dev, map in
-            let pos = self.position(of: try self.read(dev, map.volume), map)
+            let ch = try self.channel(output, map)
+            let pos = self.position(of: try self.read(dev, ch.volumes[0]), ch)
             let next: Int
             if fine {
                 next = pos + (up ? 1 : -1)
@@ -53,79 +79,106 @@ final class Scarlett {
                 next = up ? (pos / g + 1) * g : (pos % g == 0 ? pos - g : pos - pos % g)
             }
             // A step down above the bottom leaves mute as it is.
-            return try self.apply(next, unmute: up, dev, map)
+            return try self.apply(next, to: output, unmute: up, dev, ch)
         }
     }
 
     /// Sets an exact level (0...positions), e.g. from the menu slider. Calls made
-    /// while one is in flight collapse into the latest.
-    func setPosition(_ position: Int, completion: @escaping (Result<State, Error>) -> Void) {
+    /// while one is in flight for the same output collapse into the latest.
+    func setPosition(_ position: Int, of output: Output, completion: @escaping (Result<State, Error>) -> Void) {
         targetLock.lock()
-        let alreadyQueued = target != nil
-        target = position
+        let alreadyQueued = targets[output] != nil
+        targets[output] = position
         targetLock.unlock()
         if alreadyQueued { return }
         var taken: Int?  // claimed once, so a retry in run() reuses the same value
         run(completion) { dev, map in
             if taken == nil {
                 self.targetLock.lock()
-                taken = self.target ?? position
-                self.target = nil
+                taken = self.targets.removeValue(forKey: output) ?? position
                 self.targetLock.unlock()
             }
-            return try self.apply(taken!, unmute: true, dev, map)
+            return try self.apply(taken!, to: output, unmute: true, dev, try self.channel(output, map))
         }
     }
 
-    func toggleMute(completion: @escaping (Result<State, Error>) -> Void) {
+    func toggleMute(_ output: Output, completion: @escaping (Result<State, Error>) -> Void) {
         run(completion) { dev, map in
-            let muted = try self.read(dev, map.mute) == 0
-            try self.write(dev, map.mute, muted ? 1 : 0)
-            let vol = try self.read(dev, map.volume)
-            return State(volume: vol, muted: muted, position: self.position(of: vol, map))
+            let ch = try self.channel(output, map)
+            try self.write(dev, ch.mutes, try self.read(dev, ch.mutes[0]) == 0 ? 1 : 0)
+            return try self.state(of: output, dev, ch)
         }
     }
 
-    func readState(completion: @escaping (Result<State, Error>) -> Void) {
+    /// Turns the interface's own Dim on or off. Reports whether it's now on, and the main output.
+    func toggleDim(completion: @escaping (Result<(dimmed: Bool, main: State), Error>) -> Void) {
         run(completion) { dev, map in
-            let vol = try self.read(dev, map.volume)
-            return State(volume: vol, muted: try self.read(dev, map.mute) != 0, position: self.position(of: vol, map))
+            guard let dim = map.dim else { throw FCPError("This Scarlett has no Dim setting") }
+            let on = try self.read(dev, dim) == 0
+            try self.write(dev, [dim], on ? 1 : 0)
+            return (on, try self.state(of: .main, dev, try self.channel(.main, map)))
         }
+    }
+
+    func readAll(completion: @escaping (Result<Snapshot, Error>) -> Void) {
+        run(completion) { dev, map in
+            let states = try Output.allCases.compactMap { output in
+                try map.channels[output].map { try self.state(of: output, dev, $0) }
+            }
+            return Snapshot(outputs: states, dimmed: try map.dim.map { try self.read(dev, $0) != 0 })
+        }
+    }
+
+    private func channel(_ output: Output, _ map: Map) throws -> Channel {
+        guard let ch = map.channels[output] else {
+            throw FCPError("This Scarlett has no \(output.headphonesName ?? "main") volume setting")
+        }
+        return ch
+    }
+
+    private func state(of output: Output, _ dev: OpaquePointer, _ ch: Channel) throws -> State {
+        let vol = try read(dev, ch.volumes[0])
+        return State(output: output, volume: vol, muted: try read(dev, ch.mutes[0]) != 0,
+                     position: position(of: vol, ch), model: connected?.name)
     }
 
     /// Writes a position, with the one mute rule shared by the keys and the slider:
-    /// like macOS, the bottom mutes, and `unmute` clears mute anywhere above it.
-    private func apply(_ position: Int, unmute: Bool, _ dev: OpaquePointer, _ map: Map) throws -> State {
+    /// `unmute` clears mute anywhere above the bottom and, like macOS, the bottom mutes.
+    /// The bottom doesn't mute headphones, which have no Mute button on the front panel:
+    /// their knob would then turn up without any sound. Their minimum is silent anyway.
+    private func apply(_ position: Int, to output: Output, unmute: Bool,
+                       _ dev: OpaquePointer, _ ch: Channel) throws -> State {
         let pos = min(max(position, 0), Scarlett.positions)
-        let vol = volume(at: pos, map)
-        try write(dev, map.volume, vol)
-        var muted = try read(dev, map.mute) != 0
-        let wantMuted = pos == 0 || (muted && !unmute)
+        let vol = volume(at: pos, ch)
+        try write(dev, ch.volumes, vol)
+        var muted = try read(dev, ch.mutes[0]) != 0
+        let wantMuted = (output == .main && pos == 0) || (muted && !unmute)
         if wantMuted != muted {
-            try write(dev, map.mute, wantMuted ? 1 : 0)
+            try write(dev, ch.mutes, wantMuted ? 1 : 0)
             muted = wantMuted
         }
-        return State(volume: vol, muted: muted, position: pos)
+        return State(output: output, volume: vol, muted: muted, position: pos, model: connected?.name)
     }
 
-    private func position(of volume: Int, _ map: Map) -> Int {
-        min(max(volume - (map.maxVolume - Scarlett.positions), 0), Scarlett.positions)
+    private func position(of volume: Int, _ ch: Channel) -> Int {
+        min(max(volume - (ch.maxVolume - Scarlett.positions), 0), Scarlett.positions)
     }
 
-    private func volume(at position: Int, _ map: Map) -> Int {
-        position == 0 ? map.minVolume : map.maxVolume - Scarlett.positions + position
+    private func volume(at position: Int, _ ch: Channel) -> Int {
+        position == 0 ? ch.minVolume : ch.maxVolume - Scarlett.positions + position
     }
 
     // MARK: - Internals
 
-    private func run(_ completion: @escaping (Result<State, Error>) -> Void,
-                     _ body: @escaping (OpaquePointer, Map) throws -> State) {
+    private func run<T>(_ completion: @escaping (Result<T, Error>) -> Void,
+                        _ body: @escaping (OpaquePointer, Map) throws -> T) {
         let queued = Trace.nowMs()
         queue.async {
             let started = Trace.nowMs()
-            let result: Result<State, Error>
+            let result: Result<T, Error>
             do {
                 let (dev, map) = try self.openIfNeeded()
+                self.settle()  // before reading too, as a change may build on what it reads
                 do {
                     result = .success(try body(dev, map))
                 } catch {
@@ -139,10 +192,9 @@ final class Scarlett {
                 result = .failure(error)
             }
             self.scheduleClose()
-            let named = result.map { state -> State in var s = state; s.model = self.connected?.name; return s }
             Trace.log(String(format: "usb op waited=%.1fms ran=%.1fms %@", started - queued, Trace.nowMs() - started,
-                             (try? result.get()).map { "volume=\($0.volume) muted=\($0.muted)" } ?? "ERROR \(result)"))
-            DispatchQueue.main.async { completion(named) }
+                             "\(result)"))
+            DispatchQueue.main.async { completion(result) }
         }
     }
 
@@ -164,7 +216,7 @@ final class Scarlett {
         throw FCPError(lastError)
     }
 
-    /// Looks up the volume and mute settings in the map the device publishes about itself,
+    /// Looks up the volume, mute and Dim settings in the map the device publishes about itself,
     /// so the addresses stay correct across firmware updates.
     private func loadMap(_ d: OpaquePointer) throws -> Map {
         guard let cstr = fcp_devmap_json(d) else { throw FCPError(String(cString: fcp_last_error())) }
@@ -178,15 +230,41 @@ final class Scarlett {
               let mute = members["muteSwitch"] as? [String: Any]
         else { throw FCPError("Device map has no masterVolume/muteSwitch") }
 
-        func member(_ m: [String: Any]) throws -> Member {
+        /// A setting, or one element of an array setting.
+        func member(_ m: [String: Any], at index: Int? = nil) throws -> Member {
             guard let off = m["offset"] as? Int, let size = m["size"] as? Int else {
                 throw FCPError("Malformed device map entry")
             }
-            return Member(offset: UInt32(off), size: UInt32(size), notify: UInt32(m["notify-device"] as? Int ?? 0))
+            var offset = off, length = size
+            if let index {
+                guard let count = (m["array-shape"] as? [Int])?.first, count > 0, 0..<count ~= index else {
+                    throw FCPError("Malformed device map entry")
+                }
+                length = size / count
+                offset += index * length
+            }
+            return Member(offset: UInt32(offset), size: UInt32(length), notify: UInt32(m["notify-device"] as? Int ?? 0))
         }
-        let range = vol["range"] as? [String: Any]
-        return Map(volume: try member(vol), mute: try member(mute),
-                   minVolume: range?["min"] as? Int ?? -127, maxVolume: range?["max"] as? Int ?? 0)
+        func channel(volume: [String: Any], mute: [String: Any], at indexes: [Int?]) throws -> Channel {
+            let range = volume["range"] as? [String: Any]
+            return Channel(volumes: try indexes.map { try member(volume, at: $0) },
+                           mutes: try indexes.map { try member(mute, at: $0) },
+                           minVolume: range?["min"] as? Int ?? -127, maxVolume: range?["max"] as? Int ?? 0)
+        }
+
+        var channels: [Output: Channel] = [.main: try channel(volume: vol, mute: mute, at: [nil])]
+        // The map also says which elements of the per-output settings are the headphones.
+        if let enums = root["enums"] as? [String: Any],
+           let indexes = (enums["eDEV_VOLUME_OFFSETS"] as? [String: Any])?["enumerators"] as? [String: Int],
+           let outputVol = members["outputVol"] as? [String: Any],
+           let outputMute = members["outputMute"] as? [String: Any] {
+            for output in Output.allCases where output != .main {
+                guard let left = indexes["VOLUME_HEADPHONE_\(output.rawValue)L"],
+                      let right = indexes["VOLUME_HEADPHONE_\(output.rawValue)R"] else { continue }
+                channels[output] = try channel(volume: outputVol, mute: outputMute, at: [left, right])
+            }
+        }
+        return Map(channels: channels, dim: try (members["dimSwitch"] as? [String: Any]).map { try member($0) })
     }
 
     private func read(_ d: OpaquePointer, _ m: Member) throws -> Int {
@@ -195,10 +273,22 @@ final class Scarlett {
         return Int(v)
     }
 
-    private func write(_ d: OpaquePointer, _ m: Member, _ value: Int) throws {
-        guard fcp_data_write(d, m.offset, m.size, Int32(value)) == 0,
-              m.notify == 0 || fcp_data_notify(d, m.notify) == 0
-        else { throw FCPError(String(cString: fcp_last_error())) }
+    /// Writes the same value to each setting, then tells the interface to apply them.
+    private func write(_ d: OpaquePointer, _ settings: [Member], _ value: Int) throws {
+        settle()
+        defer { lastChange = ProcessInfo.processInfo.systemUptime }
+        for m in settings where fcp_data_write(d, m.offset, m.size, Int32(value)) != 0 {
+            throw FCPError(String(cString: fcp_last_error()))
+        }
+        for event in Set(settings.map(\.notify)) where event != 0 && fcp_data_notify(d, event) != 0 {
+            throw FCPError(String(cString: fcp_last_error()))
+        }
+    }
+
+    /// Waits until the interface is ready for another change.
+    private func settle() {
+        let wait = lastChange + Scarlett.changeInterval - ProcessInfo.processInfo.systemUptime
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
     }
 
     private func scheduleClose() {

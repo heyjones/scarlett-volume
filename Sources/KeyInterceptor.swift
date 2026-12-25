@@ -20,7 +20,10 @@ import os
 ///
 /// All state except `lastTimeout` is owned by the main thread.
 final class KeyInterceptor {
-    enum Key { case up(fine: Bool), down(fine: Bool), mute }
+    enum Key {
+        case up(Scarlett.Output, fine: Bool), down(Scarlett.Output, fine: Bool)
+        case mute(Scarlett.Output), dim
+    }
 
     /// Called on the tap thread for each handled key press. Must not block.
     var onKey: ((Key) -> Void)?
@@ -131,11 +134,21 @@ final class KeyInterceptor {
         let code = (ns.data1 & 0xFFFF0000) >> 16
         let down = ((ns.data1 & 0xFF00) >> 8) == 0xA
         let fine = ns.modifierFlags.contains([.shift, .option])
+        // Control picks Headphones 1 and Command picks Headphones 2. Both together only
+        // mean something with the mute key (Dim); macOS gets the other combinations.
+        let output: Scarlett.Output?
+        switch (ns.modifierFlags.contains(.control), ns.modifierFlags.contains(.command)) {
+        case (false, false): output = .main
+        case (true, false): output = .headphones1
+        case (false, true): output = .headphones2
+        case (true, true): output = nil
+        }
         let key: Key
-        switch code {
-        case Self.keySoundUp: key = .up(fine: fine)
-        case Self.keySoundDown: key = .down(fine: fine)
-        case Self.keyMute: key = .mute
+        switch (code, output) {
+        case (Self.keySoundUp, let output?): key = .up(output, fine: fine)
+        case (Self.keySoundDown, let output?): key = .down(output, fine: fine)
+        case (Self.keyMute, let output?): key = .mute(output)
+        case (Self.keyMute, nil): key = .dim
         default: return pass
         }
         if Trace.enabled {
