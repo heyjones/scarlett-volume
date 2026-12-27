@@ -43,13 +43,15 @@ Apple Silicon and Intel · Free and open source
   the knob when you're changing that headphone output. When an output is muted,
   its arc disappears and the knob fades.
 - **Menu-bar dial:** the same dial in the menu bar, so you can see the main
-  output's level at a glance.
+  output's level at a glance. A slash crosses the knob while the main output is
+  muted.
 
   <img src="docs/menubar.png" alt="The menu-bar dial at off, 25%, 50%, 100% and muted" width="348">
 
 - **Volume sliders:** click the dial in the menu bar for sliders that set the
   main output and each headphone output to any level in 1 dB steps, between the
-  key steps.
+  key steps. Moving a slider unmutes that output, and dragging the main slider
+  to the bottom mutes it.
 - **Front panel still works:** the app and the Output knob set the same level,
   so use whichever is closer.
 - **Only takes over when needed:** the keys control the Scarlett only while it's
@@ -89,6 +91,10 @@ Other Scarlett models aren't supported:
 The headphone and Dim controls have only been tested on the 18i20. On the other
 two they appear if the interface reports those settings.
 
+If an unsupported Scarlett is your sound output, Scarlett Volume still catches
+the volume keys but can only show "not found", so quit it while you use that
+interface.
+
 If you try an 18i16 or 16i16, please
 [send a model report](../../issues/new?template=model-report.yml) and say how it went.
 
@@ -105,6 +111,8 @@ If you try an 18i16 or 16i16, please
    Security → Accessibility** and switch on **Scarlett Volume**. If it isn't in
    the list, click **+** and choose it from Applications. The app needs this to
    catch the volume keys, and it starts working a couple of seconds later.
+   Until then, its menu shows **Grant Accessibility Access…**, which opens that
+   page.
 5. The dial appears in your menu bar. Choose **Open at Login** from its menu so
    it starts with your Mac.
 
@@ -139,9 +147,9 @@ If the volume keys don't work or ever stop working after an update, open **Priva
 - **Focusrite Control 2:** quit it when you want to use the volume keys. While
   it's open, it keeps the Scarlett's control connection to itself, and
   pressing a key shows "Focusrite Control 2 is open". Scarlett Volume only holds
-  that connection for 3 seconds after a key press or slider change. If Focusrite
-  Control 2 can't find the interface when you open it, wait a moment and try
-  again.
+  that connection for 3 seconds after a key press, a slider change or opening
+  its menu. If Focusrite Control 2 can't find the interface when you open it,
+  wait a moment and try again.
 - **The Sound menu slider:** the slider in macOS's own Sound menu and Control
   Center still can't change the Scarlett. Use the keys or this app's slider.
 - **Muted headphones:** the front panel has no mute button for the headphones, so
@@ -149,7 +157,7 @@ If the volume keys don't work or ever stop working after an update, open **Priva
   Turning them all the way down doesn't mute them.
 - **Very quiet levels:** the keys and slider cover the top 64 dB. If you've
   turned a front-panel knob below that, the next volume-up press jumps to
-  -60 dB.
+  -60 dB (-63 dB with **Shift+Option**).
 - **If your Mac is struggling:** the app gets out of the way. If macOS reports
   it slow to handle key presses twice in a minute (for example when memory runs
   out), it stops catching the keys and shows **Volume Keys Paused: Resume** in
@@ -203,8 +211,8 @@ CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)" ./build.sh
 Push a version tag to publish a release:
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 The [release workflow](.github/workflows/release.yml) builds the app with that
@@ -244,12 +252,13 @@ Scarlett Volume speaks the same protocol through IOKit:
 
 1. It runs the protocol's start-up handshake.
 2. It reads the map of settings the interface publishes about itself, to find
-   the volume, mute and Dim settings. Nothing is hard-coded, so this keeps working
-   after firmware updates.
-3. For each key press or slider move, it reads the current level (the knob may
-   have moved), writes the new one, and tells the interface to apply it. A
-   change takes about 15 ms. Changes are kept 50 ms apart, because the
-   interface can lose one that comes within about 20 ms of another.
+   the main and headphone volume and mute settings and Dim. Nothing is
+   hard-coded, so this keeps working after firmware updates.
+3. For each key press it reads the current level (the knob may have moved),
+   writes the new one, and tells the interface to apply it. A slider move writes
+   its level directly. A change takes about 15 ms. Changes are kept 50 ms
+   apart, because the interface can lose one that comes within about 20 ms of
+   another.
 
 The volume keys are caught with a macOS event tap. Event taps sit in the path
 of all keyboard and mouse input, so a slow one can freeze the whole Mac. This
@@ -258,20 +267,21 @@ one:
 - is only switched on while a Scarlett is your sound output;
 - runs on its own high-priority thread, never the app's main thread;
 - does almost no work per event;
-- switches itself off if macOS ever reports it as slow.
+- switches itself off if macOS reports it as slow twice within a minute.
 
 ### Code
 
 | File | What's in it |
 |------|--------------|
 | [`fcp.c`](Sources/fcp.c) | USB transport and protocol commands |
-| [`Scarlett.swift`](Sources/Scarlett.swift) | Device map, volume steps and mute |
+| [`Scarlett.swift`](Sources/Scarlett.swift) | Device map, volume steps, mute and Dim for each output |
 | [`KeyInterceptor.swift`](Sources/KeyInterceptor.swift) | The volume-key event tap |
 | [`Dial.swift`](Sources/Dial.swift) | The dial drawing, shared by the menu bar and the overlay |
 | [`VolumeHUD.swift`](Sources/VolumeHUD.swift) | The on-screen indicator |
-| [`VolumeMenuView.swift`](Sources/VolumeMenuView.swift) | The menu's volume slider |
+| [`VolumeMenuView.swift`](Sources/VolumeMenuView.swift) | The menu's volume sliders |
 | [`UpdateChecker.swift`](Sources/UpdateChecker.swift) | The GitHub update check |
 | [`App.swift`](Sources/App.swift) | The menu bar and wiring |
+| [`Trace.swift`](Sources/Trace.swift) | The optional timing trace (see [Diagnostics](#diagnostics)) |
 
 [`tools/`](tools) has command-line helpers for experimenting with the protocol
 (they default to the 18i20). `tools/make-artwork.sh` redraws the app icon and the
