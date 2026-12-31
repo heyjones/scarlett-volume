@@ -3,6 +3,13 @@
 What changed in each version of Scarlett Volume, newest first. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+
+- With an unsupported Scarlett as the sound output (such as a 2i2, or a 3rd Gen
+  model), the volume keys now work normally instead of showing "not found".
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

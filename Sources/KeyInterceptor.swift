@@ -11,8 +11,8 @@ import os
 /// button press. A slow tap therefore freezes the keyboard and mouse for the whole
 /// session. To keep that from ever happening, this class:
 ///
-/// - arms the tap only while a Scarlett is the default output, so most of the
-///   time nothing of ours is in the input path at all;
+/// - arms the tap only while a supported Scarlett is the default output, so most
+///   of the time nothing of ours is in the input path at all;
 /// - services the tap on its own high-priority thread, never the main thread;
 /// - does constant-time work in the callback: no audio, USB or UI calls;
 /// - stops intercepting if macOS reports the tap as too slow twice within a
@@ -190,7 +190,7 @@ private func keyTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CG
     }
 }
 
-/// Tracks whether the default output device is a Scarlett, and reports changes on
+/// Tracks whether the default output device is a supported Scarlett, and reports changes on
 /// the main thread. CoreAudio is only queried when the default device changes.
 private final class DefaultOutputWatcher {
     private static var defaultOutput = AudioObjectPropertyAddress(
@@ -216,7 +216,7 @@ private final class DefaultOutputWatcher {
     }
 
     private func refresh() {
-        let value = Self.defaultOutputIsScarlett()
+        let value = Self.defaultOutputIsSupported()
         let changed = state.withLock { (old: inout Bool) -> Bool in
             defer { old = value }
             return old != value
@@ -224,19 +224,29 @@ private final class DefaultOutputWatcher {
         if changed { DispatchQueue.main.async(execute: onChange) }
     }
 
-    private static func defaultOutputIsScarlett() -> Bool {
+    private static func defaultOutputIsSupported() -> Bool {
         var id = AudioObjectID(0)
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &defaultOutput,
                                          0, nil, &size, &id) == noErr
         else { return false }
-        var name: Unmanaged<CFString>?
+        var uid: Unmanaged<CFString>?
         size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
-                                                  mScope: kAudioObjectPropertyScopeGlobal,
-                                                  mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &size, &name) == noErr,
-              let n = name?.takeRetainedValue() else { return false }
-        return (n as String).contains("Scarlett")
+        var uidAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyModelUID,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(id, &uidAddr, 0, nil, &size, &uid) == noErr,
+              let u = uid?.takeRetainedValue() else { return false }
+        return isSupported(modelUID: u as String)
+    }
+
+    /// macOS gives a USB audio device a model UID of "<name>:<vendor ID>:<product ID>",
+    /// in hex, e.g. "Scarlett 18i20 4th Gen:1235:821D". Matching the IDs rather than
+    /// the name leaves the keys alone with a Scarlett this app can't control.
+    static func isSupported(modelUID: String) -> Bool {
+        let parts = modelUID.split(separator: ":")
+        guard parts.count >= 3, let vendor = UInt16(parts[parts.count - 2], radix: 16),
+              let product = UInt16(parts[parts.count - 1], radix: 16) else { return false }
+        return vendor == Scarlett.vendorID && Scarlett.productIDs.contains(product)
     }
 }

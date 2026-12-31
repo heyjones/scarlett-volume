@@ -52,6 +52,10 @@ final class Scarlett {
 
     /// Supported models by USB product ID, in the order they're looked for.
     private static let models: [Model] = [(0x821d, "18i20"), (0x821c, "18i16"), (0x821b, "16i16")]
+    /// Focusrite's USB vendor ID.
+    static let vendorID: UInt16 = 0x1235
+    /// The USB product IDs of the supported models.
+    static let productIDs = Set(models.map(\.pid))
 
     private let queue = DispatchQueue(label: "scarlett.fcp")
     private var dev: OpaquePointer?
