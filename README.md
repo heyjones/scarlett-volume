@@ -56,7 +56,7 @@ Apple Silicon and Intel · Free and open source
   so use whichever is closer.
 - **Only takes over when needed:** the keys control the Scarlett only while it's
   your sound output. Switch to headphones, AirPods or another output, and they
-  work normally.
+  work normally. The same goes for a Scarlett this app doesn't support.
 - **Update check:** the app tells you when a new version is out (see
   [Updates](#updates)).
 - **Open at Login,** from the menu.
@@ -91,9 +91,8 @@ Other Scarlett models aren't supported:
 The headphone and Dim controls have only been tested on the 18i20. On the other
 two they appear if the interface reports those settings.
 
-If an unsupported Scarlett is your sound output, Scarlett Volume still catches
-the volume keys but can only show "not found", so quit it while you use that
-interface.
+With one of these as your sound output, Scarlett Volume leaves the volume keys
+to macOS.
 
 If you try an 18i16 or 16i16, please
 [send a model report](../../issues/new?template=model-report.yml) and say how it went.
@@ -264,7 +263,7 @@ The volume keys are caught with a macOS event tap. Event taps sit in the path
 of all keyboard and mouse input, so a slow one can freeze the whole Mac. This
 one:
 
-- is only switched on while a Scarlett is your sound output;
+- is only switched on while a supported Scarlett is your sound output;
 - runs on its own high-priority thread, never the app's main thread;
 - does almost no work per event;
 - switches itself off if macOS reports it as slow twice within a minute.
