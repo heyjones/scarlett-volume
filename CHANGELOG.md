@@ -3,7 +3,7 @@
 What changed in each version of Scarlett Volume, newest first. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.1.1] - 2026-12-30
 
 ### Fixed
 
@@ -54,5 +54,6 @@ First release.
 - A daily check for new versions, and **Open at Login**.
 - A universal app for Apple Silicon and Intel Macs, on macOS 14 or later.
 
+[1.1.1]: https://github.com/heyjones/scarlett-volume/releases/tag/v1.1.1
 [1.1.0]: https://github.com/heyjones/scarlett-volume/releases/tag/v1.1.0
 [1.0.0]: https://github.com/heyjones/scarlett-volume/releases/tag/v1.0.0
